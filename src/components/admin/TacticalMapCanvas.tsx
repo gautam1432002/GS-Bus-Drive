@@ -92,22 +92,36 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       );
       ctx.fill();
 
-      // Road Network Edges
-      for (const edge of WORLD_EDGES) {
+      // Road Network Edges (ground first, then elevated flyovers on top)
+      const orderedEdges = [
+        ...WORLD_EDGES.filter((e) => !e.isFlyover),
+        ...WORLD_EDGES.filter((e) => e.isFlyover),
+      ];
+      for (const edge of orderedEdges) {
         const spec = ROAD_CLASS_SPECS[edge.roadClass];
         const { samples } = getEdgeSpline(edge.id);
-        ctx.strokeStyle =
-          edge.roadClass === 'highway4'
-            ? '#64748b'
-            : edge.roadClass === 'rural2'
-            ? '#475569'
-            : '#334155';
-        ctx.lineWidth = Math.max(2, (spec.lanes * spec.laneWidth + spec.medianWidth) * zoom);
-        ctx.beginPath();
-        samples.forEach((sp, i) =>
-          i === 0 ? ctx.moveTo(toX(sp.x), toY(sp.z)) : ctx.lineTo(toX(sp.x), toY(sp.z))
-        );
-        ctx.stroke();
+        const lw = Math.max(2, (spec.lanes * spec.laneWidth + spec.medianWidth) * zoom);
+        const traceEdge = () => {
+          ctx.beginPath();
+          samples.forEach((sp, i) =>
+            i === 0 ? ctx.moveTo(toX(sp.x), toY(sp.z)) : ctx.lineTo(toX(sp.x), toY(sp.z))
+          );
+          ctx.stroke();
+        };
+        if (edge.isFlyover) {
+          ctx.strokeStyle = '#090f1d';
+          ctx.lineWidth = lw + 4;
+          traceEdge();
+        }
+        ctx.strokeStyle = edge.isFlyover
+          ? '#94a3b8'
+          : edge.roadClass === 'highway4'
+          ? '#64748b'
+          : edge.roadClass === 'rural2'
+          ? '#475569'
+          : '#334155';
+        ctx.lineWidth = lw;
+        traceEdge();
       }
 
       // Existing Routes & Active Edited Route rendered along curved road splines

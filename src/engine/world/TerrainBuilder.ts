@@ -31,14 +31,18 @@ const CELL_SIZE = 120;
 class TerrainSystem {
   private capsules: FlattenCapsule[] = [];
   private discs: FlattenDisc[] = [];
+  private bayDiscs: FlattenDisc[] = [];
   private capGrid = new Map<string, FlattenCapsule[]>();
   private discGrid = new Map<string, FlattenDisc[]>();
+  private bayGrid = new Map<string, FlattenDisc[]>();
 
   public resetGrading(): void {
     this.capsules = [];
     this.discs = [];
+    this.bayDiscs = [];
     this.capGrid.clear();
     this.discGrid.clear();
+    this.bayGrid.clear();
   }
 
   private insertIntoGrid<T>(grid: Map<string, T[]>, minX: number, maxX: number, minZ: number, maxZ: number, item: T) {
@@ -77,6 +81,19 @@ class TerrainSystem {
     const pad = disc.radius + disc.blendWidth;
     this.insertIntoGrid(
       this.discGrid,
+      disc.x - pad,
+      disc.x + pad,
+      disc.z - pad,
+      disc.z + pad,
+      disc
+    );
+  }
+
+  public addBayDisc(disc: FlattenDisc): void {
+    this.bayDiscs.push(disc);
+    const pad = disc.radius + disc.blendWidth;
+    this.insertIntoGrid(
+      this.bayGrid,
       disc.x - pad,
       disc.x + pad,
       disc.z - pad,
@@ -136,10 +153,11 @@ class TerrainSystem {
     let bestWeight = 0;
     let bestTarget = nat;
 
-    const localDiscs = this.discGrid.get(key);
-    if (localDiscs) {
-      for (let i = 0; i < localDiscs.length; i++) {
-        const d = localDiscs[i];
+    // Priority 1: Recessed Bus Bay & shelter shelves (prevents hillside burial)
+    const localBays = this.bayGrid.get(key);
+    if (localBays) {
+      for (let i = 0; i < localBays.length; i++) {
+        const d = localBays[i];
         const dist = Math.hypot(x - d.x, z - d.z);
         const outer = d.radius + d.blendWidth;
         if (dist < outer) {
@@ -153,6 +171,7 @@ class TerrainSystem {
       }
     }
 
+    // Priority 2: Road corridor capsules (carve cleanly along sloped rural highways & embankments)
     const localCaps = this.capGrid.get(key);
     if (localCaps) {
       for (let i = 0; i < localCaps.length; i++) {
@@ -179,6 +198,24 @@ class TerrainSystem {
       }
     }
 
+    // Priority 3: Node plazas, terminals & village hubs
+    const localDiscs = this.discGrid.get(key);
+    if (localDiscs) {
+      for (let i = 0; i < localDiscs.length; i++) {
+        const d = localDiscs[i];
+        const dist = Math.hypot(x - d.x, z - d.z);
+        const outer = d.radius + d.blendWidth;
+        if (dist < outer) {
+          const w = dist <= d.radius ? 1 : 1 - THREE.MathUtils.smoothstep(dist, d.radius, outer);
+          if (w > bestWeight) {
+            bestWeight = w;
+            bestTarget = d.targetY;
+            if (w >= 0.999) return { height: bestTarget, gradedWeight: 1 };
+          }
+        }
+      }
+    }
+
     return {
       height: THREE.MathUtils.lerp(nat, bestTarget, bestWeight),
       gradedWeight: bestWeight,
@@ -190,7 +227,7 @@ class TerrainSystem {
   }
 
   public buildTerrainMesh(): THREE.Mesh {
-    const segs = 180;
+    const segs = 260;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -204,10 +241,10 @@ class TerrainSystem {
       const { height, gradedWeight } = this.getTerrainHeightWithWeight(x, z);
       let y = height;
 
-      // Grade visual terrain cleanly -0.35m underneath road corridors & plazas to guarantee zero poke-through
+      // Drop visual terrain cleanly -0.30m underneath road corridors & plazas so coarse triangles never poke through
       const riverDx = Math.abs(x - getRiverCenterX(z));
-      if (riverDx >= 42 && gradedWeight > 0.01) {
-        y -= 0.35 * gradedWeight;
+      if (riverDx >= 44 && gradedWeight > 0.01) {
+        y -= 0.3 * gradedWeight;
       }
       pos.setY(i, y);
 

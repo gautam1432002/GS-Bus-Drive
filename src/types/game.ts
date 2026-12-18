@@ -57,6 +57,8 @@ export interface WorldEdge {
   controlPoints: [number, number][]; // world XZ spline points (from -> ... -> to)
   hasSidewalk: boolean;
   isBridge?: boolean;
+  isFlyover?: boolean;
+  flyoverHeight?: number;
   district: DistrictId;
 }
 

@@ -4,6 +4,7 @@ import { BusBayDef, DistrictId } from '../../types/game';
 import { MaterialLibrary } from '../materials/MaterialLibrary';
 import { getBusBayMarkingTexture } from '../materials/PBRTextureForge';
 import { createLabelSprite } from './DistrictBuildings';
+import { Terrain } from './TerrainBuilder';
 import { EDGE_MAP, getEdgeSpline } from './WorldGraph';
 
 interface BayPlacementSpec {
@@ -128,6 +129,18 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
 export const BUS_BAYS: BusBayDef[] = BAY_PLACEMENTS.map(computeBayDef);
 export const BUS_BAY_MAP = new Map<string, BusBayDef>(BUS_BAYS.map((b) => [b.id, b]));
 
+export function registerBusBayTerrainGrading(): void {
+  for (const bay of BUS_BAYS) {
+    Terrain.addBayDisc({
+      x: bay.dockPose.x,
+      z: bay.dockPose.z,
+      radius: 17,
+      blendWidth: 18,
+      targetY: bay.dockPose.y,
+    });
+  }
+}
+
 export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[] } {
   const group = new THREE.Group();
   const labels: THREE.Sprite[] = [];
@@ -189,12 +202,12 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
     bayGroup.add(stencil);
 
     // Tactile yellow kerb & raised shelter platform on the curbside (+X in local bayGroup since bus nose is -Z, right hand is +X... wait: dockYaw = atan2(-tx, -tz), so local -Z is forward (tx, tz), local +X is right-hand curbside!)
-    const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.22, 20), accentMat);
-    kerb.position.set(1.95, 0.11, 0);
+    const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.38, 20), accentMat);
+    kerb.position.set(1.95, 0.03, 0);
     bayGroup.add(kerb);
 
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 20), concreteMat);
-    platform.position.set(3.55, 0.09, 0);
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.48, 20), concreteMat);
+    platform.position.set(3.55, -0.06, 0);
     platform.receiveShadow = true;
     bayGroup.add(platform);
 

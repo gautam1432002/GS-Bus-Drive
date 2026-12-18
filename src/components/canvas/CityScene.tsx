@@ -12,7 +12,7 @@ import { Terrain } from '../../engine/world/TerrainBuilder';
 import { registerWorldTerrainGrading } from '../../engine/world/WorldGraph';
 import { buildRoadNetworkMeshes } from '../../engine/world/RoadMeshBuilder';
 import { buildIntersections } from '../../engine/world/IntersectionBuilder';
-import { buildBusBayMeshes } from '../../engine/world/BusBayBuilder';
+import { buildBusBayMeshes, registerBusBayTerrainGrading } from '../../engine/world/BusBayBuilder';
 import { buildGrandSquares } from '../../engine/world/GrandSquares';
 import { SignalVisualController } from '../../engine/world/SignalController';
 import { buildTerminals } from '../../engine/world/TerminalBuilder';
@@ -185,6 +185,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
   // Build 3.6km Regional World
   const worldParts = useMemo(() => {
     registerWorldTerrainGrading();
+    registerBusBayTerrainGrading();
     MaterialLibrary.clearFacadeCache();
 
     const terrainMesh = Terrain.buildTerrainMesh();

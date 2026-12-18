@@ -24,8 +24,7 @@ import {
 import { createLabelSprite } from '../world/DistrictBuildings';
 import { getSignalState } from '../world/SignalController';
 import { TERMINALS } from '../world/TerminalBuilder';
-import { Terrain } from '../world/TerrainBuilder';
-import { WORLD_EDGES, WORLD_NODES, getEdgeSpline } from '../world/WorldGraph';
+import { WORLD_EDGES, WORLD_NODES, getDriveSurfaceHeight, getEdgeSpline } from '../world/WorldGraph';
 import { CompiledRouteTrajectory, compileRouteTrajectory, sampleCompiledTrajectory } from './Pathfinding';
 
 type BayStateStep = 0 | 1 | 2 | 3 | 4; // 0: cruise, 1: approach+blink, 2: entry taper, 3: docked+kneel+doors, 4: exit merge
@@ -195,10 +194,10 @@ export class SimulationEngine {
 
       const sx = startStop ? startStop.x : p0.x;
       const sz = startStop ? startStop.z : p0.z;
-      const sy = Terrain.getTerrainHeight(sx, sz);
+      const sy = startStop ? startStop.y : getDriveSurfaceHeight(sx, sz);
       const yaw = Math.atan2(-p0.dx, -p0.dz);
 
-      rig.root.position.set(sx, sy + 0.04, sz);
+      rig.root.position.set(sx, sy, sz);
       rig.root.rotation.y = yaw;
       this.rootGroup.add(rig.root);
 
@@ -285,7 +284,7 @@ export class SimulationEngine {
         const w = wps[i];
         const nx = -w.tz;
         const nz = w.tx;
-        const y = Terrain.getTerrainHeight(w.x, w.z) + 0.08;
+        const y = w.y + 0.08;
         const b = i * 6;
         positions[b] = w.x - nx * halfW;
         positions[b + 1] = y;
@@ -296,7 +295,7 @@ export class SimulationEngine {
 
         if (i < wps.length - 1) {
           const v0 = i * 2;
-          indices.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+          indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
         }
       }
 
@@ -399,7 +398,7 @@ export class SimulationEngine {
     const k = snap ? 1 : Math.min(1, dt * 10);
 
     m.position.x += (pose.x - m.position.x) * k;
-    m.position.y = Terrain.getTerrainHeight(m.position.x, m.position.z);
+    m.position.y = pose.y;
     m.position.z += (pose.z - m.position.z) * k;
 
     const targetYaw = Math.atan2(-pose.dx, -pose.dz);
@@ -719,7 +718,7 @@ export class SimulationEngine {
 
     const wx = pt.x + rx * laneOff;
     const wz = pt.z + rz * laneOff;
-    const wy = Terrain.getTerrainHeight(wx, wz);
+    const wy = pt.y;
 
     c.rig.root.position.set(wx, wy, wz);
     c.rig.root.rotation.y = Math.atan2(-tx, -tz);
@@ -806,20 +805,32 @@ export class SimulationEngine {
       }
     }
 
-    // Bus-to-bus & traffic collision avoidance
-    const obstacles: { x: number; z: number; len: number }[] = [
+    // Bus-to-bus & traffic collision avoidance (with vertical clearance check for flyovers!)
+    const obstacles: { x: number; y: number; z: number; len: number }[] = [
       ...this.aiFleet
         .filter((o) => o !== b)
-        .map((o) => ({ x: o.rig.root.position.x, z: o.rig.root.position.z, len: o.archetype.length })),
+        .map((o) => ({
+          x: o.rig.root.position.x,
+          y: o.rig.root.position.y,
+          z: o.rig.root.position.z,
+          len: o.archetype.length,
+        })),
       ...this.traffic
         .slice(0, this.trafficDensity)
-        .map((t) => ({ x: t.rig.root.position.x, z: t.rig.root.position.z, len: t.rig.length })),
+        .map((t) => ({
+          x: t.rig.root.position.x,
+          y: t.rig.root.position.y,
+          z: t.rig.root.position.z,
+          len: t.rig.length,
+        })),
     ];
     if (this.player) {
-      obstacles.push({ x: this.player.x, z: this.player.z, len: this.player.archetype.length });
+      obstacles.push({ x: this.player.x, y: this.player.y, z: this.player.z, len: this.player.archetype.length });
     }
 
+    const by = b.rig.root.position.y;
     for (const o of obstacles) {
+      if (Math.abs(o.y - by) >= 3.5) continue;
       const rx = o.x - b.rig.root.position.x;
       const rz = o.z - b.rig.root.position.z;
       const along = rx * pose.dx + rz * pose.dz;
@@ -845,9 +856,10 @@ export class SimulationEngine {
     }
   }
 
-  private isOnDriveableSurface(x: number, z: number): boolean {
+  private isOnDriveableSurface(x: number, z: number, currentY?: number): boolean {
     // Check world nodes (squares, terminals, intersections, villages)
     for (const n of WORLD_NODES) {
+      if (currentY !== undefined && Math.abs(n.y - currentY) > 3.5) continue;
       const r =
         n.kind === 'square'
           ? (n.squareRadius || 28) + 2
@@ -866,16 +878,19 @@ export class SimulationEngine {
     }
 
     // Check terminals apron
-    for (const t of TERMINALS) {
-      if (Math.hypot(x - t.x, z - t.z) < 42) return true;
+    if (currentY === undefined || Math.abs(currentY) < 3.5) {
+      for (const t of TERMINALS) {
+        if (Math.hypot(x - t.x, z - t.z) < 42) return true;
+      }
     }
 
-    // Check edges + bus bay shoulder margin
+    // Check edges (including bridge decks & flyovers matching vertical level) + bus bay shoulder margin
     for (const edge of WORLD_EDGES) {
       const spec = ROAD_CLASS_SPECS[edge.roadClass];
       const maxLat = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5 + 4.4;
       const { samples } = getEdgeSpline(edge.id);
       for (let i = 0; i < samples.length; i++) {
+        if (currentY !== undefined && Math.abs(samples[i].y - currentY) > 3.5) continue;
         if (Math.hypot(x - samples[i].x, z - samples[i].z) <= maxLat) return true;
       }
     }
@@ -958,6 +973,7 @@ export class SimulationEngine {
     const halfL = p.archetype.length * 0.5;
 
     const hitBus = this.aiFleet.some((o) => {
+      if (Math.abs(p.y - o.rig.root.position.y) >= 3.5) return false;
       const rx = nx - o.rig.root.position.x;
       const rz = nz - o.rig.root.position.z;
       const f1 = -Math.sin(o.rig.root.rotation.y);
@@ -969,13 +985,13 @@ export class SimulationEngine {
     });
 
     const drivable = [0, halfL * 0.8, -halfL * 0.8].every((off) =>
-      this.isOnDriveableSurface(nx + fx * off, nz + fz * off)
+      this.isOnDriveableSurface(nx + fx * off, nz + fz * off, p.y)
     );
 
     if (!hitBus && drivable) {
       p.x = nx;
       p.z = nz;
-      p.y = Terrain.getTerrainHeight(p.x, p.z);
+      p.y = getDriveSurfaceHeight(p.x, p.z, p.y);
     } else {
       p.v *= -0.25;
     }

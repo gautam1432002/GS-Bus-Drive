@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TransmissionGear } from '../../types/game';
-import { Terrain } from '../world/TerrainBuilder';
+import { getDriveSurfaceHeight } from '../world/WorldGraph';
 
 export interface MechanicalRig {
   root: THREE.Group;
@@ -140,11 +140,12 @@ export function updateVehicleMechanics(
 
   // 3. 4-Corner Spring-Damper Suspension (Pitch, Roll, Terrain Heave)
   const wx = rig.root.position.x;
+  const wy = rig.root.position.y;
   const wz = rig.root.position.z;
   const fx = -Math.sin(rig.root.rotation.y);
   const fz = -Math.cos(rig.root.rotation.y);
-  const hFront = Terrain.getTerrainHeight(wx + fx * wheelbase * 0.5, wz + fz * wheelbase * 0.5);
-  const hRear = Terrain.getTerrainHeight(wx - fx * wheelbase * 0.5, wz - fz * wheelbase * 0.5);
+  const hFront = getDriveSurfaceHeight(wx + fx * wheelbase * 0.5, wz + fz * wheelbase * 0.5, wy);
+  const hRear = getDriveSurfaceHeight(wx - fx * wheelbase * 0.5, wz - fz * wheelbase * 0.5, wy);
   const slopePitch = Math.atan2(hFront - hRear, wheelbase);
 
   const groundY = (hFront + hRear) * 0.5;

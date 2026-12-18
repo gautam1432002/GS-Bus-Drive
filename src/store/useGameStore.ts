@@ -16,7 +16,7 @@ import {
 } from '../types/game';
 import { CAMERA_MODES } from './constants';
 
-const ROUTES_STORAGE_KEY = 'ags_bus_v2_routes_r3';
+const ROUTES_STORAGE_KEY = 'ags_bus_v2_routes_r4';
 
 function buildRouteFromNodeSequence(
   partial: Omit<RouteDef, 'nodePath'>,
@@ -113,17 +113,16 @@ export const DEFAULT_V2_ROUTES: RouteDef[] = [
   ),
   buildRouteFromNodeSequence(
     {
-      id: 'C4 Suburban & Stadium Ring',
+      id: 'C4 Suburban & South Flyover',
       category: 'city',
       color: '#10b981',
       busModel: 1,
-      speed: 16,
+      speed: 17,
       fromTerminalId: 'west',
       toTerminalId: 'east',
       stops: [
         stopFromTerminal('west'),
         stopFromBay('bay_sub_r', 'sig_sw_sub'),
-        stopFromBay('bay_sw_sub', 'sig_south_core'),
         stopFromTerminal('east'),
       ],
       turnaroundWait: 8,
@@ -132,7 +131,29 @@ export const DEFAULT_V2_ROUTES: RouteDef[] = [
       dispatchFreq: 16,
       haltDuration: 5,
     },
-    ['term_west', 'loc_res_w', 'sig_west_park', 'sig_sw_sub', 'sig_south_core', 'loc_ind_s', 'sig_east_ind', 'term_east']
+    ['term_west', 'loc_res_w', 'sig_west_park', 'sig_sw_sub', 'bp_sw', 'bp_se', 'loc_ind_s', 'sig_east_ind', 'term_east']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'C5 Express Ring Viaduct',
+      category: 'city',
+      color: '#3b82f6',
+      busModel: 1,
+      speed: 20,
+      fromTerminalId: 'west',
+      toTerminalId: 'south',
+      stops: [
+        stopFromTerminal('west'),
+        stopFromTerminal('east'),
+        stopFromTerminal('south'),
+      ],
+      turnaroundWait: 8,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 17,
+      haltDuration: 5,
+    },
+    ['term_west', 'bp_nw', 'bp_ne', 'term_east', 'sig_ne_tech', 'sig_east_ind', 'loc_ind_s', 'sig_south_core', 'term_south']
   ),
 
   // Category 2: Intercity Mini-Bus Services (7.2m–8m Regional & Village Lines)

@@ -55,7 +55,7 @@ function makeEdge(
   roadClass: RoadClass,
   district: DistrictId,
   mids: [number, number][] = [],
-  isBridge = false
+  opts: { isBridge?: boolean; isFlyover?: boolean; flyoverHeight?: number } = {}
 ): WorldEdge {
   const a = NODE_MAP.get(from)!;
   const b = NODE_MAP.get(to)!;
@@ -71,7 +71,9 @@ function makeEdge(
     speedLimit: spec.speedLimit,
     controlPoints: [[a.x, a.z], ...mids, [b.x, b.z]],
     hasSidewalk: spec.sidewalk > 0,
-    isBridge,
+    isBridge: opts.isBridge,
+    isFlyover: opts.isFlyover,
+    flyoverHeight: opts.flyoverHeight,
     district,
   };
 }
@@ -81,12 +83,12 @@ export const WORLD_EDGES: WorldEdge[] = [
   makeEdge('e_clk_n', 'sq_clock', 'sig_north_core', 'boulevard6', 'downtown', [[12, -165]]),
   makeEdge('e_clk_s', 'sq_clock', 'sig_south_core', 'boulevard6', 'downtown', [[-10, 155]]),
   makeEdge('e_clk_mkt', 'sq_clock', 'sq_market', 'boulevard6', 'commercial', [[-155, -80]]),
-  makeEdge('e_clk_tech', 'sq_clock', 'sq_tech', 'boulevard6', 'tech', [[165, -105]], true),
-  makeEdge('e_clk_riv', 'sq_clock', 'sq_river', 'boulevard6', 'waterfront', [[125, 70]], true),
+  makeEdge('e_clk_tech', 'sq_clock', 'sq_tech', 'boulevard6', 'tech', [[165, -105]], { isBridge: true }),
+  makeEdge('e_clk_riv', 'sq_clock', 'sq_river', 'boulevard6', 'waterfront', [[125, 70]], { isBridge: true }),
 
-  // 4-Lane Arterials
+  // 4-Lane Arterials & 2-Lane Collectors
   makeEdge('e_ncore_tn', 'sig_north_core', 'term_north', 'arterial4', 'downtown', [[10, -500]]),
-  makeEdge('e_ncore_tech', 'sig_north_core', 'sq_tech', 'arterial4', 'tech', [[160, -310]], true),
+  makeEdge('e_ncore_tech', 'sig_north_core', 'sq_tech', 'arterial4', 'tech', [[160, -310]], { isBridge: true }),
   makeEdge('e_ncore_com', 'sig_north_core', 'loc_com_n', 'collector2', 'commercial'),
   makeEdge('e_com_mkt', 'loc_com_n', 'sq_market', 'collector2', 'commercial'),
   makeEdge('e_mkt_nw', 'sq_market', 'sig_nw_res', 'arterial4', 'residential'),
@@ -94,7 +96,7 @@ export const WORLD_EDGES: WorldEdge[] = [
   makeEdge('e_nw_bp', 'sig_nw_res', 'bp_nw', 'collector2', 'suburban'),
   makeEdge('e_mkt_wp', 'sq_market', 'sig_west_park', 'arterial4', 'waterfront', [[-330, -15]]),
   makeEdge('e_wp_pe', 'sig_west_park', 'loc_park_e', 'arterial4', 'waterfront', [[-220, 125]]),
-  makeEdge('e_pe_riv', 'loc_park_e', 'sq_river', 'arterial4', 'waterfront', [[70, 165]], true),
+  makeEdge('e_pe_riv', 'loc_park_e', 'sq_river', 'arterial4', 'waterfront', [[70, 165]], { isBridge: true }),
   makeEdge('e_pe_sc', 'loc_park_e', 'sig_south_core', 'collector2', 'waterfront'),
   makeEdge('e_sc_ts', 'sig_south_core', 'term_south', 'arterial4', 'commercial', [[-45, 485]]),
   makeEdge('e_wp_sw', 'sig_west_park', 'sig_sw_sub', 'arterial4', 'suburban', [[-410, 290]]),
@@ -106,21 +108,35 @@ export const WORLD_EDGES: WorldEdge[] = [
   makeEdge('e_net_te', 'sig_ne_tech', 'term_east', 'arterial4', 'tech', [[645, -140]]),
   makeEdge('e_eind_te', 'sig_east_ind', 'term_east', 'arterial4', 'industrial', [[645, 65]]),
   makeEdge('e_eind_inds', 'sig_east_ind', 'loc_ind_s', 'collector2', 'industrial'),
-  makeEdge('e_inds_sc', 'loc_ind_s', 'sig_south_core', 'collector2', 'industrial', [[210, 390]], true),
+  makeEdge('e_inds_sc', 'loc_ind_s', 'sig_south_core', 'collector2', 'industrial', [[210, 390]], { isBridge: true }),
   makeEdge('e_inds_bpse', 'loc_ind_s', 'bp_se', 'collector2', 'industrial'),
   makeEdge('e_wp_resw', 'sig_west_park', 'loc_res_w', 'collector2', 'residential', [[-450, 100]]),
   makeEdge('e_resw_nw', 'loc_res_w', 'sig_nw_res', 'collector2', 'residential'),
   makeEdge('e_resw_tw', 'loc_res_w', 'term_west', 'collector2', 'residential'),
 
-  // 4-Lane Perimeter Ring Bypass Expressway
+  // 4-Lane Perimeter Ring Bypass Expressway & Slip Connections
   makeEdge('e_ring_nw_tn', 'bp_nw', 'term_north', 'highway4', 'suburban', [[-340, -640]]),
-  makeEdge('e_ring_tn_ne', 'term_north', 'bp_ne', 'highway4', 'tech', [[360, -640]], true),
+  makeEdge('e_ring_tn_ne', 'term_north', 'bp_ne', 'highway4', 'tech', [[360, -640]], { isBridge: true }),
   makeEdge('e_ring_ne_te', 'bp_ne', 'term_east', 'highway4', 'tech', [[735, -310]]),
   makeEdge('e_ring_te_se', 'term_east', 'bp_se', 'highway4', 'industrial', [[735, 290]]),
-  makeEdge('e_ring_se_ts', 'bp_se', 'term_south', 'highway4', 'industrial', [[300, 645]], true),
+  makeEdge('e_ring_se_ts', 'bp_se', 'term_south', 'highway4', 'industrial', [[300, 645]], { isBridge: true }),
   makeEdge('e_ring_ts_sw', 'term_south', 'bp_sw', 'highway4', 'suburban', [[-400, 640]]),
   makeEdge('e_ring_sw_tw', 'bp_sw', 'term_west', 'highway4', 'suburban', [[-735, 280]]),
   makeEdge('e_ring_tw_nw', 'term_west', 'bp_nw', 'highway4', 'residential', [[-735, -310]]),
+
+  // 3 Grade-Separated Elevated Highway Flyovers (7.5m deck clearance over crossing arterials & river)
+  makeEdge('e_fly_nw_ne', 'bp_nw', 'bp_ne', 'highway4', 'tech', [[0, -560]], {
+    isFlyover: true,
+    flyoverHeight: 7.6,
+  }),
+  makeEdge('e_fly_sw_se', 'bp_sw', 'bp_se', 'highway4', 'industrial', [[-20, 495]], {
+    isFlyover: true,
+    flyoverHeight: 7.6,
+  }),
+  makeEdge('e_fly_tech_ind', 'sig_ne_tech', 'sig_east_ind', 'highway4', 'industrial', [[648, -32]], {
+    isFlyover: true,
+    flyoverHeight: 7.4,
+  }),
 
   // Winding Regional Highways to the 4 Outlying Villages
   makeEdge('e_reg_gv_nw', 'bp_nw', 'vil_greenvale', 'rural2', 'greenvale', [[-880, -720], [-1040, -860]]),
@@ -130,7 +146,9 @@ export const WORLD_EDGES: WorldEdge[] = [
   makeEdge('e_reg_hc_ne', 'bp_ne', 'vil_hillcrest', 'rural2', 'hillcrest', [[880, -640], [1040, -730]]),
   makeEdge('e_reg_hc_te', 'term_east', 'vil_hillcrest', 'rural2', 'hillcrest', [[940, -260], [1090, -520]]),
   makeEdge('e_reg_mb_se', 'bp_se', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[860, 730], [980, 860]]),
-  makeEdge('e_reg_mb_ts', 'term_south', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[260, 890], [680, 960]], true),
+  makeEdge('e_reg_mb_ts', 'term_south', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[260, 890], [680, 960]], {
+    isBridge: true,
+  }),
 ];
 
 export const EDGE_MAP = new Map<string, WorldEdge>(WORLD_EDGES.map((e) => [e.id, e]));
@@ -141,7 +159,7 @@ export interface EdgeSplineSample {
   z: number;
   tx: number;
   tz: number;
-  nx: number; // right-hand perpendicular in XZ
+  nx: number; // right-hand perpendicular in XZ: (-tz, tx)
   nz: number;
   s: number; // arc length from start
 }
@@ -149,7 +167,41 @@ export interface EdgeSplineSample {
 const EDGE_CURVES_CACHE = new Map<string, { curve: THREE.CatmullRomCurve3; length: number; samples: EdgeSplineSample[] }>();
 
 /**
- * Generates smooth 3D spline samples for an edge, bridging gracefully over the curving river when needed.
+ * Computes exact road elevation along a 2D XZ curve sample, smoothly ramping river bridges
+ * to +5.0m deck height and elevated highway flyovers to +7.5m grade-separated clearance.
+ */
+function computeSplinePointElevation(
+  edge: WorldEdge,
+  nodeA: NodeWithElev,
+  nodeB: NodeWithElev,
+  x: number,
+  z: number,
+  u: number
+): number {
+  const smoothT = u * u * (3 - 2 * u);
+  let y = THREE.MathUtils.lerp(nodeA.y, nodeB.y, smoothT);
+
+  if (edge.isBridge) {
+    const riverDx = Math.abs(x - getRiverCenterX(z));
+    if (riverDx < 96) {
+      // Smooth <= 5.2% bank approach ramps (96m..36m) rising cleanly to +5.0m deck above -1.6m water
+      const lift = THREE.MathUtils.smoothstep(96 - riverDx, 0, 60) * 5.0;
+      y = Math.max(y, lift);
+    }
+  }
+
+  if (edge.isFlyover) {
+    const targetH = edge.flyoverHeight ?? 7.5;
+    const up = THREE.MathUtils.smoothstep(u, 0.08, 0.3);
+    const dn = 1 - THREE.MathUtils.smoothstep(u, 0.7, 0.92);
+    y += Math.min(up, dn) * targetH;
+  }
+
+  return y;
+}
+
+/**
+ * Generates smooth 3D spline samples for an edge with accurate bridge & flyover vertical curves.
  */
 export function getEdgeSpline(edgeId: string): {
   curve: THREE.CatmullRomCurve3;
@@ -163,22 +215,23 @@ export function getEdgeSpline(edgeId: string): {
   const nodeA = NODE_MAP.get(edge.from)!;
   const nodeB = NODE_MAP.get(edge.to)!;
 
-  const pts3: THREE.Vector3[] = edge.controlPoints.map(([px, pz], idx) => {
-    const t = idx / Math.max(1, edge.controlPoints.length - 1);
-    const smoothT = t * t * (3 - 2 * t);
-    let y = THREE.MathUtils.lerp(nodeA.y, nodeB.y, smoothT);
-    if (edge.isBridge) {
-      const riverDx = Math.abs(px - getRiverCenterX(pz));
-      if (riverDx < 52) {
-        y += (1 - riverDx / 52) * 1.85;
-      }
-    }
-    return new THREE.Vector3(px, y, pz);
-  });
+  // Stage 1: fit flat XZ spline first so arc-parameter u & river proximity are sampled densely
+  const flatPts = edge.controlPoints.map(([px, pz]) => new THREE.Vector3(px, 0, pz));
+  const xzCurve = new THREE.CatmullRomCurve3(flatPts, false, 'catmullrom', 0.35);
+  const xzLen = xzCurve.getLength();
+  const ctrlSteps = Math.max(24, Math.ceil(xzLen / 18));
+
+  const pts3: THREE.Vector3[] = [];
+  for (let i = 0; i <= ctrlSteps; i++) {
+    const u = i / ctrlSteps;
+    const p = xzCurve.getPointAt(u);
+    const y = computeSplinePointElevation(edge, nodeA, nodeB, p.x, p.z, u);
+    pts3.push(new THREE.Vector3(p.x, y, p.z));
+  }
 
   const curve = new THREE.CatmullRomCurve3(pts3, false, 'catmullrom', 0.35);
   const length = curve.getLength();
-  const count = Math.max(18, Math.ceil(length / 8));
+  const count = Math.max(28, Math.ceil(length / 8));
   const samples: EdgeSplineSample[] = [];
 
   for (let i = 0; i <= count; i++) {
@@ -205,50 +258,214 @@ export function getEdgeSpline(edgeId: string): {
   return res;
 }
 
+// Spatial index for fast O(1) multi-level driveable surface Y queries (ground + bridges + flyovers)
+interface SurfaceSeg {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  halfWidth: number;
+}
+interface SurfaceDisc {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+}
+const SURFACE_CELL = 100;
+const surfaceSegGrid = new Map<string, SurfaceSeg[]>();
+const surfaceDiscGrid = new Map<string, SurfaceDisc[]>();
+
+function addSurfaceSeg(seg: SurfaceSeg) {
+  const minX = Math.floor((Math.min(seg.ax, seg.bx) - seg.halfWidth) / SURFACE_CELL);
+  const maxX = Math.floor((Math.max(seg.ax, seg.bx) + seg.halfWidth) / SURFACE_CELL);
+  const minZ = Math.floor((Math.min(seg.az, seg.bz) - seg.halfWidth) / SURFACE_CELL);
+  const maxZ = Math.floor((Math.max(seg.az, seg.bz) + seg.halfWidth) / SURFACE_CELL);
+  for (let cx = minX; cx <= maxX; cx++) {
+    for (let cz = minZ; cz <= maxZ; cz++) {
+      const k = `${cx},${cz}`;
+      let list = surfaceSegGrid.get(k);
+      if (!list) {
+        list = [];
+        surfaceSegGrid.set(k, list);
+      }
+      list.push(seg);
+    }
+  }
+}
+
+function addSurfaceDisc(disc: SurfaceDisc) {
+  const minX = Math.floor((disc.x - disc.radius) / SURFACE_CELL);
+  const maxX = Math.floor((disc.x + disc.radius) / SURFACE_CELL);
+  const minZ = Math.floor((disc.z - disc.radius) / SURFACE_CELL);
+  const maxZ = Math.floor((disc.z + disc.radius) / SURFACE_CELL);
+  for (let cx = minX; cx <= maxX; cx++) {
+    for (let cz = minZ; cz <= maxZ; cz++) {
+      const k = `${cx},${cz}`;
+      let list = surfaceDiscGrid.get(k);
+      if (!list) {
+        list = [];
+        surfaceDiscGrid.set(k, list);
+      }
+      list.push(disc);
+    }
+  }
+}
+
 /**
- * Registers smooth terrain flattening capsules & discs under all world nodes, terminals & roads.
+ * Authoritative O(1) surface elevation lookup across ground roads, intersections,
+ * river bridges, and grade-separated flyovers. Uses `preferredY` to stay on the
+ * current deck when driving over or under a flyover.
+ */
+export function getDriveSurfaceHeight(x: number, z: number, preferredY?: number): number {
+  const k = `${Math.floor(x / SURFACE_CELL)},${Math.floor(z / SURFACE_CELL)}`;
+  const candidates: { y: number; dist: number }[] = [];
+
+  const discs = surfaceDiscGrid.get(k);
+  if (discs) {
+    for (let i = 0; i < discs.length; i++) {
+      const d = discs[i];
+      const dist = Math.hypot(x - d.x, z - d.z);
+      if (dist <= d.radius) {
+        candidates.push({ y: d.y, dist });
+      }
+    }
+  }
+
+  const segs = surfaceSegGrid.get(k);
+  if (segs) {
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const abx = s.bx - s.ax;
+      const abz = s.bz - s.az;
+      const lenSq = abx * abx + abz * abz;
+      const t = lenSq > 0.001 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
+      const px = s.ax + abx * t;
+      const pz = s.az + abz * t;
+      const dist = Math.hypot(x - px, z - pz);
+      if (dist <= s.halfWidth) {
+        candidates.push({ y: THREE.MathUtils.lerp(s.ay, s.by, t), dist });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return Terrain.getTerrainHeight(x, z);
+  }
+
+  if (preferredY !== undefined) {
+    let best = candidates[0];
+    let bestScore = Math.abs(best.y - preferredY) * 6 + best.dist * 0.15;
+    for (let i = 1; i < candidates.length; i++) {
+      const sc = Math.abs(candidates[i].y - preferredY) * 6 + candidates[i].dist * 0.15;
+      if (sc < bestScore) {
+        bestScore = sc;
+        best = candidates[i];
+      }
+    }
+    return best.y;
+  }
+
+  // Without preferredY, choose ground/lowest road surface
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].y < best.y) best = candidates[i];
+  }
+  return best.y;
+}
+
+/**
+ * Registers smooth terrain flattening capsules & discs under all world nodes, terminals & ground roads,
+ * plus builds the O(1) drive surface index for vehicles.
  */
 export function registerWorldTerrainGrading(): void {
   Terrain.resetGrading();
   EDGE_CURVES_CACHE.clear();
+  surfaceSegGrid.clear();
+  surfaceDiscGrid.clear();
 
   for (const node of WORLD_NODES) {
     const rad =
       node.kind === 'square'
-        ? (node.squareRadius || 30) + 8
+        ? (node.squareRadius || 30) + 10
         : node.kind === 'terminal'
-        ? 68
+        ? 78
         : node.kind === 'village'
-        ? 110
-        : 24;
+        ? 42
+        : 26;
     Terrain.addDisc({
       x: node.x,
       z: node.z,
       radius: rad,
-      blendWidth: node.kind === 'village' ? 55 : 26,
+      blendWidth: node.kind === 'village' ? 42 : 24,
       targetY: node.y,
     });
+    addSurfaceDisc({
+      x: node.x,
+      y: node.y,
+      z: node.z,
+      radius: node.kind === 'terminal' ? 68 : node.kind === 'square' ? (node.squareRadius || 28) + 4 : 24,
+    });
+
+    // Also add terminal offset apron surface disc (terminals sit 52m outside node)
+    if (node.kind === 'terminal') {
+      const offX = node.id === 'term_west' ? -52 : node.id === 'term_east' ? 52 : 0;
+      const offZ = node.id === 'term_north' ? -52 : node.id === 'term_south' ? 52 : 0;
+      Terrain.addDisc({
+        x: node.x + offX,
+        z: node.z + offZ,
+        radius: 52,
+        blendWidth: 26,
+        targetY: node.y,
+      });
+      addSurfaceDisc({
+        x: node.x + offX,
+        y: node.y,
+        z: node.z + offZ,
+        radius: 48,
+      });
+    }
   }
 
   for (const edge of WORLD_EDGES) {
     const { samples } = getEdgeSpline(edge.id);
     const spec = ROAD_CLASS_SPECS[edge.roadClass];
-    const halfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5 + spec.sidewalk + 3.5;
-    for (let i = 0; i < samples.length - 1; i += 2) {
+    const roadHalfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5;
+    const gradeHalfW = roadHalfW + spec.sidewalk + 8.5;
+
+    for (let i = 0; i < samples.length - 1; i++) {
       const a = samples[i];
-      const b = samples[Math.min(samples.length - 1, i + 2)];
-      // Skip flattening riverbed underneath elevated bridges
-      if (edge.isBridge && Math.abs((a.x + b.x) * 0.5 - getRiverCenterX((a.z + b.z) * 0.5)) < 44) {
-        continue;
-      }
+      const b = samples[i + 1];
+
+      // Always register drivable deck segment (including elevated flyover & bridge spans)
+      addSurfaceSeg({
+        ax: a.x,
+        ay: a.y,
+        az: a.z,
+        bx: b.x,
+        by: b.y,
+        bz: b.z,
+        halfWidth: roadHalfW + 4.8,
+      });
+
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+
+      // Skip terrain flattening under river bridge spans or elevated flyover spans (> 1.4m above grade)
+      if (edge.isBridge && Math.abs(mx - getRiverCenterX(mz)) < 54) continue;
+      if (edge.isFlyover && my > 1.4) continue;
+
       Terrain.addCapsule({
         ax: a.x,
         az: a.z,
         bx: b.x,
         bz: b.z,
-        halfWidth: halfW,
-        blendWidth: 18,
-        targetY: (a.y + b.y) * 0.5,
+        halfWidth: gradeHalfW,
+        blendWidth: 24,
+        targetY: my,
       });
     }
   }
