@@ -323,6 +323,7 @@ interface GameState {
   cycleFollowedBus: (delta: number) => void;
 
   upsertRoute: (route: RouteDef, isExisting?: boolean) => { ok: boolean; error?: string };
+  toggleRouteActive: (id: string) => void;
   deleteRoute: (id: string) => void;
   setRoutesList: (routes: RouteDef[]) => void;
   resetDefaultRoutes: () => void;
@@ -355,6 +356,8 @@ const initialTelemetry: HudTelemetry = {
   redLightViolations: 0,
   nextStopName: 'West Metro Hub',
   nextStopDist: 0,
+  upcomingStops: [],
+  routeDirection: '',
   haltRemaining: 0,
   isHalted: false,
   inBusBay: false,
@@ -468,6 +471,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     persistRoutes(next);
     set({ routes: next, selectedRouteId: id });
     return { ok: true };
+  },
+
+  toggleRouteActive: (id) => {
+    set((s) => {
+      const next = s.routes.map((r) => (r.id === id ? { ...r, active: r.active === false } : r));
+      persistRoutes(next);
+      return { routes: next };
+    });
   },
 
   deleteRoute: (id) => {

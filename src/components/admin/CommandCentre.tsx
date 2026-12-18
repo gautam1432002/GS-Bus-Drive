@@ -1,14 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bus,
   Building2,
   Check,
+  Copy,
   Disc,
   DoorOpen,
   Download,
-  Eye,
   Lightbulb,
+  MapPin,
+  Pause,
+  Play,
   RotateCcw,
   Route,
   Save,
@@ -27,6 +30,7 @@ import { useConfigStore } from '../../store/useConfigStore';
 import { useGameStore } from '../../store/useGameStore';
 import { useMapStore } from '../../store/useMapStore';
 import { SoundEngine } from '../../engine/audio/SoundEngine';
+import { BUS_BAYS } from '../../engine/world/BusBayBuilder';
 import { TERMINALS } from '../../engine/world/TerminalBuilder';
 import { findGraphPath } from '../../engine/world/WorldGraph';
 import {
@@ -40,15 +44,16 @@ import {
 import { ShowroomPreview } from '../canvas/ShowroomPreview';
 import { TacticalMapCanvas } from './TacticalMapCanvas';
 
-type AdminTab = 'city' | 'intercity' | 'world' | 'showroom' | 'graphics';
+type AdminTab = 'city' | 'intercity' | 'terminals' | 'showroom' | 'world';
 
 function makeBlankRoute(category: RouteCategory): RouteDef {
   return {
     id: '',
+    active: true,
     category,
     color: category === 'city' ? '#0ea5e9' : '#a855f7',
     busModel: category === 'city' ? 0 : 2,
-    speed: category === 'city' ? 15 : 21,
+    speed: category === 'city' ? 16 : 21,
     fromTerminalId: 'west',
     toTerminalId: 'east',
     stops: [],
@@ -80,6 +85,7 @@ export const CommandCentre: React.FC = () => {
   const setScreen = useGameStore((s) => s.setScreen);
   const routes = useGameStore((s) => s.routes);
   const upsertRoute = useGameStore((s) => s.upsertRoute);
+  const toggleRouteActive = useGameStore((s) => s.toggleRouteActive);
   const deleteRoute = useGameStore((s) => s.deleteRoute);
   const setRoutesList = useGameStore((s) => s.setRoutesList);
   const resetDefaultRoutes = useGameStore((s) => s.resetDefaultRoutes);
@@ -100,9 +106,10 @@ export const CommandCentre: React.FC = () => {
   const [isExisting, setIsExisting] = useState(false);
   const [routeDistMeters, setRouteDistMeters] = useState(0);
   const [routeMsg, setRouteMsg] = useState(
-    'Click Terminals or Recessed Bus Bays on the regional map to auto-compute a road route.'
+    'Click Terminals or Recessed Bus Bays on the map to auto-compute a road route.'
   );
   const [selectedTerminalId, setSelectedTerminalId] = useState<string>('north');
+  const [stopQuery, setStopQuery] = useState('');
   const [mapStatusMsg, setMapStatusMsg] = useState('');
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -144,7 +151,7 @@ export const CommandCentre: React.FC = () => {
       setRouteMsg('Select at least a Start stop and an End stop on the tactical map.');
       return;
     }
-    const res = upsertRoute({ ...edited, id: edited.id.trim() }, isExisting);
+    const res = upsertRoute({ ...edited, id: edited.id.trim(), active: edited.active !== false }, isExisting);
     if (!res.ok) {
       setRouteMsg(res.error || 'Failed to save route.');
       return;
@@ -153,7 +160,17 @@ export const CommandCentre: React.FC = () => {
     setEdited(makeBlankRoute(tab === 'intercity' ? 'intercity' : 'city'));
     setIsExisting(false);
     setRouteDistMeters(0);
-    setRouteMsg('Route saved and deployed!');
+    setRouteMsg('Route saved & deployed!');
+  };
+
+  const handleCloneRoute = (r: RouteDef) => {
+    SoundEngine.playClick();
+    const copy: RouteDef = JSON.parse(JSON.stringify(r));
+    copy.id = `${r.id} Copy`;
+    setEdited(copy);
+    setIsExisting(false);
+    setRouteDistMeters(recomputeRoutePath(copy.stops).distanceMeters);
+    setRouteMsg(`Cloned "${r.id}". Rename and click Deploy.`);
   };
 
   const handleExportJson = () => {
@@ -183,17 +200,33 @@ export const CommandCentre: React.FC = () => {
   };
 
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'city', label: 'City', icon: <Route className="w-3.5 h-3.5" /> },
+    { id: 'city', label: 'City Bus', icon: <Route className="w-3.5 h-3.5" /> },
     { id: 'intercity', label: 'Intercity', icon: <Route className="w-3.5 h-3.5" /> },
-    { id: 'world', label: 'World', icon: <Building2 className="w-3.5 h-3.5" /> },
+    { id: 'terminals', label: 'Terminals', icon: <MapPin className="w-3.5 h-3.5" /> },
     { id: 'showroom', label: 'Fleet 3D', icon: <Bus className="w-3.5 h-3.5" /> },
-    { id: 'graphics', label: 'View', icon: <Eye className="w-3.5 h-3.5" /> },
+    { id: 'world', label: 'World', icon: <Building2 className="w-3.5 h-3.5" /> },
   ];
 
   const activeCategory: RouteCategory = tab === 'intercity' ? 'intercity' : 'city';
   const filteredRoutes = routes.filter((r) => r.category === activeCategory);
   const matchingArchetypes = BUS_ARCHETYPES.filter((a) => a.category === activeCategory);
   const activeTerminal = TERMINALS.find((t) => t.id === selectedTerminalId) || TERMINALS[0];
+
+  const filteredBays = useMemo(() => {
+    const q = stopQuery.trim().toLowerCase();
+    return BUS_BAYS.filter(
+      (b) => !q || b.name.toLowerCase().includes(q) || b.district.toLowerCase().includes(q)
+    );
+  }, [stopQuery]);
+
+  const terminalConnectedRoutes = useMemo(() => {
+    return routes.filter(
+      (r) =>
+        r.fromTerminalId === activeTerminal.id ||
+        r.toTerminalId === activeTerminal.id ||
+        r.stops.some((s) => s.kind === 'terminal' && s.id === activeTerminal.id)
+    );
+  }, [routes, activeTerminal.id]);
 
   const rimOptions: { id: RimFinish; label: string }[] = [
     { id: 'silver', label: 'Silver Alloy' },
@@ -206,22 +239,42 @@ export const CommandCentre: React.FC = () => {
 
   return (
     <div className="fixed inset-0 flex flex-col bg-slate-950 text-slate-100">
-      <header className="px-5 py-3.5 border-b border-white/10 bg-slate-900/90 backdrop-blur-md flex items-center justify-between gap-4 shrink-0">
-        <div>
-          <h1 className="text-xl font-black tracking-tight text-white flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-amber-400" />
+      {/* Top Header */}
+      <header className="px-5 py-3 border-b border-white/10 bg-slate-900/95 backdrop-blur-md flex items-center justify-between gap-4 shrink-0">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-black tracking-tight text-white flex items-center gap-2 truncate">
+            <Sliders className="w-5 h-5 text-amber-400 shrink-0" />
             Command Centre
           </h1>
-          <p className="text-xs text-slate-400">
-            Configure City Bus & Intercity Mini-Bus routes, Terminals, 3D PBR Fleet Showroom, and Graphics.
+          <p className="text-xs text-slate-400 truncate">
+            Manage City & Intercity networks, Terminal hubs, 3D PBR Fleet & World Simulation
           </p>
         </div>
+
+        {/* Desktop Tab Bar */}
+        <nav className="hidden xl:flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-white/10">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => switchTab(t.id)}
+              className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
+                tab === t.id
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+
         <button
           onClick={() => {
             SoundEngine.playClick();
             setScreen('home');
           }}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-sm font-bold text-white transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs sm:text-sm font-bold text-white transition shrink-0 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Home
@@ -229,31 +282,37 @@ export const CommandCentre: React.FC = () => {
       </header>
 
       <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {/* Sidebar */}
-        <aside className="w-full lg:w-[410px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 bg-slate-900/60 flex flex-col min-h-0">
-          <div className="grid grid-cols-5 gap-1 p-2.5 border-b border-white/10 shrink-0">
+        {/* Responsive Sidebar */}
+        <aside className="w-full lg:w-[440px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 bg-slate-900/65 flex flex-col min-h-0">
+          {/* Compact Sidebar Tabs (shown < xl) */}
+          <div className="grid grid-cols-5 xl:hidden gap-1 p-2 border-b border-white/10 shrink-0">
             {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => switchTab(t.id)}
-                className={`flex flex-col sm:flex-row items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
                   tab === t.id
                     ? 'bg-amber-400 text-slate-950 shadow'
                     : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
                 }`}
               >
                 {t.icon}
-                <span>{t.label}</span>
+                <span className="truncate max-w-full">{t.label}</span>
               </button>
             ))}
           </div>
 
           <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+            {/* TAB 1 & 2: City & Intercity Bus Management */}
             {(tab === 'city' || tab === 'intercity') && (
               <>
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-wider text-amber-300 uppercase">
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[11px] font-extrabold tracking-wider uppercase ${
+                        tab === 'city' ? 'text-sky-300' : 'text-purple-300'
+                      }`}
+                    >
                       {tab === 'city' ? 'City Bus Route Builder' : 'Intercity Mini-Bus Builder'}
                     </span>
                     <button
@@ -264,46 +323,35 @@ export const CommandCentre: React.FC = () => {
                     </button>
                   </div>
 
-                  <label className="block text-xs text-slate-400">
-                    Route Number / ID
-                    <input
-                      value={edited.id}
-                      disabled={isExisting}
-                      onChange={(e) => setEdited({ ...edited, id: e.target.value })}
-                      placeholder={tab === 'city' ? 'e.g. C4 Airport Link' : 'e.g. IC-40 Valley Runner'}
-                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white disabled:opacity-60"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <label className="block text-xs text-slate-400">
+                  <div className="grid grid-cols-12 gap-2">
+                    <label className="col-span-8 block text-[11px] text-slate-400">
+                      Route Number / Name
+                      <input
+                        value={edited.id}
+                        disabled={isExisting}
+                        onChange={(e) => setEdited({ ...edited, id: e.target.value })}
+                        placeholder={tab === 'city' ? 'e.g. C6 Airport Express' : 'e.g. IC-50 Valley Line'}
+                        className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white disabled:opacity-60"
+                      />
+                    </label>
+                    <label className="col-span-4 block text-[11px] text-slate-400">
                       Colour
                       <input
                         type="color"
                         value={edited.color}
                         onChange={(e) => setEdited({ ...edited, color: e.target.value })}
-                        className="mt-1 w-full h-9 rounded-lg bg-slate-900 border border-white/15 cursor-pointer"
+                        className="mt-1 w-full h-8 rounded-lg bg-slate-900 border border-white/15 cursor-pointer"
                       />
                     </label>
-                    <label className="block text-xs text-slate-400">
-                      Speed (m/s)
-                      <input
-                        type="number"
-                        min={6}
-                        max={28}
-                        value={edited.speed}
-                        onChange={(e) =>
-                          setEdited({ ...edited, speed: Math.min(28, Math.max(6, Number(e.target.value) || 14)) })
-                        }
-                        className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white"
-                      />
-                    </label>
-                    <label className="block text-xs text-slate-400">
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-[11px] text-slate-400">
                       Bus Model
                       <select
                         value={edited.busModel}
                         onChange={(e) => setEdited({ ...edited, busModel: Number(e.target.value) })}
-                        className="mt-1 w-full px-2 py-2 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
+                        className="mt-1 w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
                       >
                         {matchingArchetypes.map((a) => (
                           <option key={a.id} value={a.id}>
@@ -312,15 +360,23 @@ export const CommandCentre: React.FC = () => {
                         ))}
                       </select>
                     </label>
+                    <label className="block text-[11px] text-slate-400">
+                      Target Speed (m/s)
+                      <input
+                        type="number"
+                        min={6}
+                        max={28}
+                        value={edited.speed}
+                        onChange={(e) =>
+                          setEdited({ ...edited, speed: Math.min(28, Math.max(6, Number(e.target.value) || 15)) })
+                        }
+                        className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
+                      />
+                    </label>
                   </div>
-                </div>
 
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    Fleet & Scheduling
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block text-xs text-slate-400">
+                  <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                    <label className="text-[11px] text-slate-400">
                       Start Fleet
                       <input
                         type="number"
@@ -330,10 +386,10 @@ export const CommandCentre: React.FC = () => {
                         onChange={(e) =>
                           setEdited({ ...edited, fleetStart: Math.min(6, Math.max(0, Number(e.target.value) || 0)) })
                         }
-                        className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white"
+                        className="mt-1 w-full px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
                       />
                     </label>
-                    <label className="block text-xs text-slate-400">
+                    <label className="text-[11px] text-slate-400">
                       End Fleet
                       <input
                         type="number"
@@ -343,11 +399,11 @@ export const CommandCentre: React.FC = () => {
                         onChange={(e) =>
                           setEdited({ ...edited, fleetEnd: Math.min(6, Math.max(0, Number(e.target.value) || 0)) })
                         }
-                        className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white"
+                        className="mt-1 w-full px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
                       />
                     </label>
-                    <label className="block text-xs text-slate-400">
-                      Dispatch Freq (s)
+                    <label className="text-[11px] text-slate-400">
+                      Freq (s)
                       <input
                         type="number"
                         min={4}
@@ -356,194 +412,386 @@ export const CommandCentre: React.FC = () => {
                         onChange={(e) =>
                           setEdited({ ...edited, dispatchFreq: Math.min(120, Math.max(4, Number(e.target.value) || 14)) })
                         }
-                        className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white"
+                        className="mt-1 w-full px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
                       />
                     </label>
-                    <label className="block text-xs text-slate-400">
-                      Stop Halt / Turn (s)
-                      <div className="grid grid-cols-2 gap-1 mt-1">
-                        <input
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={edited.haltDuration}
-                          onChange={(e) =>
-                            setEdited({ ...edited, haltDuration: Math.max(1, Number(e.target.value) || 5) })
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          max={60}
-                          value={edited.turnaroundWait}
-                          onChange={(e) =>
-                            setEdited({ ...edited, turnaroundWait: Math.max(1, Number(e.target.value) || 8) })
-                          }
-                          className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-sm text-white"
-                        />
-                      </div>
+                    <label className="text-[11px] text-slate-400">
+                      Halt (s)
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={edited.haltDuration}
+                        onChange={(e) =>
+                          setEdited({ ...edited, haltDuration: Math.max(1, Number(e.target.value) || 5) })
+                        }
+                        className="mt-1 w-full px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
+                      />
                     </label>
+                  </div>
+
+                  {/* Stops Selection Preview */}
+                  <div className="text-xs bg-amber-500/10 border border-amber-400/20 rounded-lg px-2.5 py-2 space-y-1">
+                    <p className="text-amber-200 text-[11px]">{routeMsg}</p>
+                    {edited.stops.length > 0 && (
+                      <div className="text-[11px] text-slate-200 space-y-0.5">
+                        <div className="font-bold text-sky-300">
+                          {edited.stops.length} stops · {(routeDistMeters / 1000).toFixed(2)} km · ETA ~{etaMinutes} min
+                        </div>
+                        <div className="text-slate-300 truncate">{edited.stops.map((s) => s.name).join(' → ')}</div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      onClick={() => {
+                        const nextStops = edited.stops.slice(0, -1);
+                        const { nodePath, distanceMeters } = recomputeRoutePath(nextStops);
+                        setRouteDistMeters(distanceMeters);
+                        setEdited((p) => ({ ...p, stops: nextStops, nodePath }));
+                      }}
+                      className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" /> Undo
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEdited(makeBlankRoute(activeCategory));
+                        setIsExisting(false);
+                        setRouteDistMeters(0);
+                      }}
+                      className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear
+                    </button>
+                    <button
+                      onClick={handleSaveRoute}
+                      className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" /> Deploy
+                    </button>
                   </div>
                 </div>
 
-                {/* Ordered Stops & Path Metrics */}
-                <div className="text-xs bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2.5 space-y-1">
-                  <p className="text-amber-200">{routeMsg}</p>
-                  {edited.stops.length > 0 && (
-                    <div className="text-[11px] text-slate-200 space-y-0.5 pt-1">
-                      <div className="font-bold text-sky-300">
-                        {edited.stops.length} stops · {(routeDistMeters / 1000).toFixed(2)} km · ETA ~{etaMinutes} min
-                      </div>
-                      <div className="text-slate-300 truncate">
-                        {edited.stops.map((s) => s.name).join(' → ')}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {/* Structured Route Fleet Table/List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                    <span>{tab === 'city' ? 'Deployed City Lines' : 'Deployed Intercity Lines'}</span>
+                    <span>{filteredRoutes.length} routes</span>
+                  </div>
+                  {filteredRoutes.map((r) => {
+                    const isActive = r.active !== false;
+                    return (
+                      <div
+                        key={r.id}
+                        style={{ borderLeftColor: r.color, borderLeftWidth: '5px' }}
+                        className={`bg-slate-950/80 border border-white/10 rounded-xl p-2.5 space-y-2 ${
+                          !isActive ? 'opacity-65' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs sm:text-sm text-white truncate">{r.id}</div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {r.stops[0]?.name} ⇄ {r.stops[r.stops.length - 1]?.name} · {r.stops.length} stops
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => {
+                              SoundEngine.playClick();
+                              toggleRouteActive(r.id);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold shrink-0 cursor-pointer ${
+                              isActive
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                                : 'bg-slate-800 text-slate-400 border border-white/10'
+                            }`}
+                          >
+                            {isActive ? <Play className="w-2.5 h-2.5 fill-current" /> : <Pause className="w-2.5 h-2.5" />}
+                            {isActive ? 'Active' : 'Paused'}
+                          </button>
+                        </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    onClick={() => {
-                      const nextStops = edited.stops.slice(0, -1);
-                      const { nodePath, distanceMeters } = recomputeRoutePath(nextStops);
-                      setRouteDistMeters(distanceMeters);
-                      setEdited((p) => ({ ...p, stops: nextStops, nodePath }));
-                    }}
-                    className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" /> Undo
-                  </button>
-                  <button
-                    onClick={() => {
-                      setEdited(makeBlankRoute(activeCategory));
-                      setIsExisting(false);
-                      setRouteDistMeters(0);
-                    }}
-                    className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Clear
-                  </button>
-                  <button
-                    onClick={handleSaveRoute}
-                    className="inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" /> Deploy
-                  </button>
-                </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                          <div className="flex items-center gap-1.5">
+                            <span>Start</span>
+                            <button
+                              onClick={() => adjustRouteFleet(r.id, true, -1)}
+                              className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <b className="w-3 text-center">{r.fleetStart}</b>
+                            <button
+                              onClick={() => adjustRouteFleet(r.id, true, 1)}
+                              className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                            <span className="ml-1.5">End</span>
+                            <button
+                              onClick={() => adjustRouteFleet(r.id, false, -1)}
+                              className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <b className="w-3 text-center">{r.fleetEnd}</b>
+                            <button
+                              onClick={() => adjustRouteFleet(r.id, false, 1)}
+                              className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <span className="text-slate-400 font-mono">q{r.dispatchFreq}s</span>
+                        </div>
 
-                {/* Deployed Routes List */}
-                <div className="space-y-2 pt-1">
-                  {filteredRoutes.map((r) => (
-                    <div
-                      key={r.id}
-                      style={{ borderLeftColor: r.color, borderLeftWidth: '5px' }}
-                      className="bg-slate-950/75 border border-white/10 rounded-xl p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="font-bold text-sm text-white">{r.id}</div>
-                        <span
-                          className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                            r.category === 'city'
-                              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-                              : 'bg-purple-500/20 text-purple-300 border border-purple-400/30'
-                          }`}
-                        >
-                          {r.category === 'city' ? 'City 12m' : 'Intercity Mini'}
-                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            onClick={() => {
+                              setEdited(JSON.parse(JSON.stringify(r)));
+                              setIsExisting(true);
+                              setRouteDistMeters(recomputeRoutePath(r.stops).distanceMeters);
+                            }}
+                            className="py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleCloneRoute(r)}
+                            className="inline-flex items-center justify-center gap-1 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" /> Clone
+                          </button>
+                          <button
+                            onClick={() => deleteRoute(r.id)}
+                            className="py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400">
-                        {r.stops[0]?.name} ⇄ {r.stops[r.stops.length - 1]?.name} · {r.stops.length} stops
-                      </div>
-                      <div className="flex items-center gap-2 mt-2 text-xs text-slate-300">
-                        <span>Start</span>
-                        <button
-                          onClick={() => adjustRouteFleet(r.id, true, -1)}
-                          className="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <b className="w-4 text-center">{r.fleetStart}</b>
-                        <button
-                          onClick={() => adjustRouteFleet(r.id, true, 1)}
-                          className="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
-                        >
-                          +
-                        </button>
-                        <span className="ml-2">End</span>
-                        <button
-                          onClick={() => adjustRouteFleet(r.id, false, -1)}
-                          className="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <b className="w-4 text-center">{r.fleetEnd}</b>
-                        <button
-                          onClick={() => adjustRouteFleet(r.id, false, 1)}
-                          className="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 font-bold cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <div className="flex gap-2 mt-2.5">
-                        <button
-                          onClick={() => {
-                            setEdited(JSON.parse(JSON.stringify(r)));
-                            setIsExisting(true);
-                            setRouteDistMeters(recomputeRoutePath(r.stops).distanceMeters);
-                          }}
-                          className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => deleteRoute(r.id)}
-                          className="flex-1 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 text-xs font-semibold cursor-pointer"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
 
-            {tab === 'world' && (
+            {/* TAB 3: Terminals & Recessed Stops Inspector */}
+            {tab === 'terminals' && (
               <>
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-amber-300 uppercase">
-                    Bus Terminal Hubs (Category 3)
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+                  <div className="text-[11px] font-extrabold tracking-wider text-amber-300 uppercase">
+                    4 Regional Bus Terminals
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {TERMINALS.map((t) => (
                       <button
                         key={t.id}
-                        onClick={() => setSelectedTerminalId(t.id)}
-                        className={`py-2 px-2.5 rounded-lg text-xs font-bold border text-left cursor-pointer ${
+                        onClick={() => {
+                          SoundEngine.playClick();
+                          setSelectedTerminalId(t.id);
+                        }}
+                        className={`py-2 px-2.5 rounded-lg text-xs font-bold border text-left truncate cursor-pointer ${
                           selectedTerminalId === t.id
                             ? 'bg-amber-400 text-slate-950 border-amber-300'
-                            : 'bg-slate-900 text-slate-200 border-white/10'
+                            : 'bg-slate-900 text-slate-200 border-white/10 hover:border-white/25'
                         }`}
                       >
                         {t.name}
                       </button>
                     ))}
                   </div>
-                  <div className="bg-slate-900/80 border border-white/10 rounded-lg p-2.5 text-xs space-y-1">
-                    <div className="font-bold text-white">{activeTerminal.name}</div>
-                    <div className="text-slate-300">
-                      City Bays: <b className="text-sky-300">{activeTerminal.cityBays}</b> · Intercity Bays:{' '}
-                      <b className="text-purple-300">{activeTerminal.intercityBays}</b>
+
+                  <div className="bg-slate-900/90 border border-white/10 rounded-lg p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white truncate">{activeTerminal.name}</span>
+                      <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-slate-800 text-amber-300 shrink-0">
+                        {activeTerminal.district}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      Dedicated turnaround loop & separated boarding wings for seamless City ⇄ Intercity transfers.
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="bg-sky-500/10 border border-sky-400/25 rounded-lg px-2.5 py-1.5">
+                        City Wing: <b className="text-sky-300">C1–C{activeTerminal.cityBays}</b>
+                      </div>
+                      <div className="bg-purple-500/10 border border-purple-400/25 rounded-lg px-2.5 py-1.5">
+                        Intercity: <b className="text-purple-300">I1–I{activeTerminal.intercityBays}</b>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-400 mb-1">
+                        Connected Lines ({terminalConnectedRoutes.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {terminalConnectedRoutes.map((r) => (
+                          <span
+                            key={r.id}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-950 border border-white/15 text-slate-200"
+                          >
+                            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: r.color }} />
+                            {r.id}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
+                      Recessed Bus Bays ({filteredBays.length})
+                    </span>
+                    <input
+                      value={stopQuery}
+                      onChange={(e) => setStopQuery(e.target.value)}
+                      placeholder="Filter bay or district…"
+                      className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-[11px] text-white w-36"
+                    />
+                  </div>
+                  <div className="max-h-[300px] overflow-y-auto space-y-1.5 pr-1">
+                    {filteredBays.map((b) => (
+                      <div
+                        key={b.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-white/5 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">{b.name}</div>
+                          <div className="text-[10px] text-slate-400 capitalize">{b.district}</div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0 ${
+                            b.categoryHint === 'intercity'
+                              ? 'bg-purple-500/20 text-purple-300'
+                              : 'bg-sky-500/20 text-sky-300'
+                          }`}
+                        >
+                          {b.categoryHint}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 4: Fleet & 3D PBR Customizer */}
+            {tab === 'showroom' && (
+              <>
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2">
+                  <div className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
+                    City & Intercity Fleet Models
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {BUS_ARCHETYPES.map((arch, i) => (
+                      <button
+                        key={arch.id}
+                        onClick={() => cfg.updateConfig({ busModel: i })}
+                        className={`py-2 px-3 rounded-lg text-xs font-bold border flex items-center justify-between gap-2 cursor-pointer ${
+                          cfg.busModel === i
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-slate-900 text-slate-200 border-white/10'
+                        }`}
+                      >
+                        <span className="truncate">{arch.name}</span>
+                        <span className="uppercase text-[10px] opacity-80 shrink-0">{arch.category}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
+                      3-Tone Paint & Livery
+                    </span>
+                    <label className="text-xs text-slate-300 flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={cfg.customColors}
+                        onChange={(e) => cfg.updateConfig({ customColors: e.target.checked })}
+                        className="accent-amber-400"
+                      />
+                      Custom
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {PAINT_SCHEMES.map((s, i) => (
+                      <button
+                        key={s.name}
+                        title={s.name}
+                        onClick={() => cfg.updateConfig({ paintScheme: i, customColors: false })}
+                        style={{
+                          background: `linear-gradient(135deg, ${s.body} 50%, ${s.roof} 50% 78%, ${s.stripe} 78%)`,
+                        }}
+                        className={`w-9 h-7 rounded-md border-2 cursor-pointer ${
+                          !cfg.customColors && cfg.paintScheme === i
+                            ? 'border-white ring-2 ring-amber-400'
+                            : 'border-slate-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <label className="text-xs text-slate-400">
+                      Body
+                      <input
+                        type="color"
+                        value={cfg.colorBody}
+                        onChange={(e) => cfg.updateConfig({ colorBody: e.target.value, customColors: true })}
+                        className="mt-1 w-full h-8 rounded bg-slate-900 border border-white/15 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-xs text-slate-400">
+                      Roof
+                      <input
+                        type="color"
+                        value={cfg.colorRoof}
+                        onChange={(e) => cfg.updateConfig({ colorRoof: e.target.value, customColors: true })}
+                        className="mt-1 w-full h-8 rounded bg-slate-900 border border-white/15 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-xs text-slate-400">
+                      Stripe
+                      <input
+                        type="color"
+                        value={cfg.colorStripe}
+                        onChange={(e) => cfg.updateConfig({ colorStripe: e.target.value, customColors: true })}
+                        className="mt-1 w-full h-8 rounded bg-slate-900 border border-white/15 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2">
+                  <div className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
+                    Alloy Rim Finish
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {rimOptions.map((r) => (
+                      <button
+                        key={r.id}
+                        onClick={() => cfg.updateConfig({ rimFinish: r.id })}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          cfg.rimFinish === r.id
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-slate-900 text-slate-300 border-white/10'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 5: World, Traffic, Graphics & Data */}
+            {tab === 'world' && (
+              <>
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+                  <div className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
                     Architecture Theme
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -551,7 +799,7 @@ export const CommandCentre: React.FC = () => {
                       <button
                         key={name}
                         onClick={() => cfg.updateConfig({ buildingTheme: i as BuildingTheme })}
-                        className={`py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                        className={`py-2 px-1 rounded-lg text-[11px] font-semibold border truncate cursor-pointer ${
                           cfg.buildingTheme === i
                             ? 'bg-amber-400 text-slate-950 border-amber-300'
                             : 'bg-slate-900 text-slate-300 border-white/10'
@@ -563,8 +811,8 @@ export const CommandCentre: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+                  <div className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
                     Traffic, Pedestrians & Signals
                   </div>
                   <label className="block text-xs text-slate-300">
@@ -612,7 +860,69 @@ export const CommandCentre: React.FC = () => {
                   </label>
                 </div>
 
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2">
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2.5">
+                  <div className="text-[11px] font-extrabold tracking-wider text-slate-400 uppercase">
+                    Camera, Graphics & Audio
+                  </div>
+                  <label className="block text-xs text-slate-300">
+                    Default Camera Mode
+                    <select
+                      value={cfg.defaultCamera}
+                      onChange={(e) => cfg.updateConfig({ defaultCamera: Number(e.target.value) })}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
+                    >
+                      {CAMERA_MODES.map((m, i) => (
+                        <option key={m} value={i}>
+                          {i + 1}. {m}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span>Auto-Reverse Cam on Shift to R</span>
+                    <input
+                      type="checkbox"
+                      checked={cfg.autoReverseCam}
+                      onChange={(e) => cfg.updateConfig({ autoReverseCam: e.target.checked })}
+                      className="accent-amber-400"
+                    />
+                  </label>
+                  <label className="block text-xs text-slate-300">
+                    WebGL Graphics Quality
+                    <select
+                      value={cfg.graphicsQuality}
+                      onChange={(e) =>
+                        cfg.updateConfig({ graphicsQuality: Number(e.target.value) as GraphicsQuality })
+                      }
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
+                    >
+                      <option value={2}>High / Ultra — 4096px Shadows & Bloom</option>
+                      <option value={1}>Balanced — 2048px Shadows & Bloom (60 FPS)</option>
+                      <option value={0}>Performance — Fast FPS</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs text-slate-300">
+                    <div className="flex justify-between mb-1">
+                      <span>Master Audio ({cfg.audioEnabled ? 'On' : 'Muted'})</span>
+                      <b>{Math.round(cfg.masterVolume * 100)}%</b>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={cfg.masterVolume}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        cfg.updateConfig({ masterVolume: v });
+                        SoundEngine.setSettings(cfg.audioEnabled, v);
+                      }}
+                      className="w-full accent-amber-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 space-y-2">
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       onClick={handleExportJson}
@@ -651,209 +961,12 @@ export const CommandCentre: React.FC = () => {
                 </div>
               </>
             )}
-
-            {tab === 'showroom' && (
-              <>
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    City & Intercity Fleet Models
-                  </div>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {BUS_ARCHETYPES.map((arch, i) => (
-                      <button
-                        key={arch.id}
-                        onClick={() => cfg.updateConfig({ busModel: i })}
-                        className={`py-2 px-3 rounded-lg text-xs font-bold border flex items-center justify-between cursor-pointer ${
-                          cfg.busModel === i
-                            ? 'bg-amber-400 text-slate-950 border-amber-300'
-                            : 'bg-slate-900 text-slate-200 border-white/10'
-                        }`}
-                      >
-                        <span>{arch.name}</span>
-                        <span className="uppercase text-[10px] opacity-80">{arch.category}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                      3-Tone Paint & Livery
-                    </span>
-                    <label className="text-xs text-slate-300 flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={cfg.customColors}
-                        onChange={(e) => cfg.updateConfig({ customColors: e.target.checked })}
-                        className="accent-amber-400"
-                      />
-                      Custom
-                    </label>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {PAINT_SCHEMES.map((s, i) => (
-                      <button
-                        key={s.name}
-                        title={s.name}
-                        onClick={() => cfg.updateConfig({ paintScheme: i, customColors: false })}
-                        style={{
-                          background: `linear-gradient(135deg, ${s.body} 50%, ${s.roof} 50% 78%, ${s.stripe} 78%)`,
-                        }}
-                        className={`w-10 h-7 rounded-md border-2 cursor-pointer ${
-                          !cfg.customColors && cfg.paintScheme === i
-                            ? 'border-white ring-2 ring-amber-400'
-                            : 'border-slate-700'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    <label className="text-xs text-slate-400">
-                      Body
-                      <input
-                        type="color"
-                        value={cfg.colorBody}
-                        onChange={(e) => cfg.updateConfig({ colorBody: e.target.value, customColors: true })}
-                        className="mt-1 w-full h-8 rounded bg-slate-900 border border-white/15 cursor-pointer"
-                      />
-                    </label>
-                    <label className="text-xs text-slate-400">
-                      Roof
-                      <input
-                        type="color"
-                        value={cfg.colorRoof}
-                        onChange={(e) => cfg.updateConfig({ colorRoof: e.target.value, customColors: true })}
-                        className="mt-1 w-full h-8 rounded bg-slate-900 border border-white/15 cursor-pointer"
-                      />
-                    </label>
-                    <label className="text-xs text-slate-400">
-                      Stripe
-                      <input
-                        type="color"
-                        value={cfg.colorStripe}
-                        onChange={(e) => cfg.updateConfig({ colorStripe: e.target.value, customColors: true })}
-                        className="mt-1 w-full h-8 rounded bg-slate-900 border border-white/15 cursor-pointer"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    Alloy Rim Finish
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {rimOptions.map((r) => (
-                      <button
-                        key={r.id}
-                        onClick={() => cfg.updateConfig({ rimFinish: r.id })}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-                          cfg.rimFinish === r.id
-                            ? 'bg-amber-400 text-slate-950 border-amber-300'
-                            : 'bg-slate-900 text-slate-300 border-white/10'
-                        }`}
-                      >
-                        {r.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-
-            {tab === 'graphics' && (
-              <>
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    6-Mode Camera System
-                  </div>
-                  <label className="block text-xs text-slate-300">
-                    Default Camera Mode
-                    <select
-                      value={cfg.defaultCamera}
-                      onChange={(e) => cfg.updateConfig({ defaultCamera: Number(e.target.value) })}
-                      className="mt-1 w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
-                    >
-                      {CAMERA_MODES.map((m, i) => (
-                        <option key={m} value={i}>
-                          {i + 1}. {m}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer pt-1">
-                    <span>Auto-Reverse Cam on Shift to R</span>
-                    <input
-                      type="checkbox"
-                      checked={cfg.autoReverseCam}
-                      onChange={(e) => cfg.updateConfig({ autoReverseCam: e.target.checked })}
-                      className="accent-amber-400"
-                    />
-                  </label>
-                </div>
-
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    WebGL Graphics Quality
-                  </div>
-                  <select
-                    value={cfg.graphicsQuality}
-                    onChange={(e) =>
-                      cfg.updateConfig({ graphicsQuality: Number(e.target.value) as GraphicsQuality })
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
-                  >
-                    <option value={2}>High / Ultra — 4096px Shadows, Bloom, High Particles</option>
-                    <option value={1}>Balanced — 2048px Shadows, Selective Bloom (60 FPS)</option>
-                    <option value={0}>Performance — No Shadows, Fast FPS</option>
-                  </select>
-                </div>
-
-                <div className="bg-slate-950/60 border border-white/10 rounded-xl p-3 space-y-2.5">
-                  <div className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    Audio Synthesizer
-                  </div>
-                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
-                    <span>Enable Web Audio</span>
-                    <input
-                      type="checkbox"
-                      checked={cfg.audioEnabled}
-                      onChange={(e) => {
-                        cfg.updateConfig({ audioEnabled: e.target.checked });
-                        SoundEngine.setSettings(e.target.checked, cfg.masterVolume);
-                      }}
-                      className="accent-amber-400"
-                    />
-                  </label>
-                  <label className="block text-xs text-slate-300">
-                    <div className="flex justify-between mb-1">
-                      <span>Master Volume</span>
-                      <b>{Math.round(cfg.masterVolume * 100)}%</b>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={cfg.masterVolume}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        cfg.updateConfig({ masterVolume: v });
-                        SoundEngine.setSettings(cfg.audioEnabled, v);
-                      }}
-                      className="w-full accent-amber-400"
-                    />
-                  </label>
-                </div>
-              </>
-            )}
           </div>
 
-          {(tab === 'world' || tab === 'showroom' || tab === 'graphics') && (
+          {(tab === 'world' || tab === 'showroom') && (
             <div className="p-3 border-t border-white/10 bg-slate-900/95 space-y-2 shrink-0">
               <div className="text-[11px] text-slate-400">
-                {cfg.isDirty ? 'Unsaved appearance changes. Press Save to persist.' : 'All settings saved.'}
+                {cfg.isDirty ? 'Unsaved appearance/graphics changes. Press Save.' : 'All settings saved.'}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <button
@@ -884,7 +997,7 @@ export const CommandCentre: React.FC = () => {
 
         {/* Main Right Viewport */}
         <div className="flex-1 relative min-h-[380px]">
-          {tab === 'showroom' || tab === 'graphics' ? (
+          {tab === 'showroom' ? (
             <div className="relative w-full h-full">
               <ShowroomPreview />
               <div className="absolute top-3 right-3 flex flex-wrap gap-2 bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl p-2">
@@ -925,7 +1038,7 @@ export const CommandCentre: React.FC = () => {
             <TacticalMapCanvas
               editedRoute={tab === 'city' || tab === 'intercity' ? edited : undefined}
               onSelectStop={tab === 'city' || tab === 'intercity' ? handleSelectStopOnMap : undefined}
-              highlightedTerminalId={tab === 'world' ? selectedTerminalId : null}
+              highlightedTerminalId={tab === 'terminals' ? selectedTerminalId : null}
               activeCategory={tab === 'city' ? 'city' : tab === 'intercity' ? 'intercity' : undefined}
             />
           )}

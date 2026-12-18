@@ -17,6 +17,15 @@ import {
   Minimize2,
   Sparkles,
   Compass,
+  MapPin,
+  HelpCircle,
+  X,
+  Layers,
+  Eye,
+  Lightbulb,
+  DoorOpen,
+  OctagonAlert,
+  CloudRain,
 } from 'lucide-react';
 import { CAMERA_MODES, ROAD_CLASS_SPECS } from '../../store/constants';
 import { useConfigStore } from '../../store/useConfigStore';
@@ -28,6 +37,10 @@ import { SoundEngine } from '../../engine/audio/SoundEngine';
 
 interface GameHudProps {
   keysRef: React.MutableRefObject<Record<string, boolean>>;
+}
+
+function dispatchKey(key: string, shiftKey = false) {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey }));
 }
 
 export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
@@ -67,9 +80,28 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
   const defaultCamera = useConfigStore((s) => s.defaultCamera);
   const updateConfig = useConfigStore((s) => s.updateConfig);
 
-  const [mobileRoutesOpen, setMobileRoutesOpen] = useState(false);
+  // Start collapsed in Driving Mode so 85%+ of viewport is unobstructed; expanded in Watch Mode
+  const [fleetOpen, setFleetOpen] = useState(!isDrivingMode);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [minimapExpanded, setMinimapExpanded] = useState(false);
   const mmRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    setFleetOpen(!isDrivingMode);
+  }, [isDrivingMode]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === '?' || e.key === '/') {
+        setControlsOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setControlsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Draw Regional Minimap (3.6km world)
   useEffect(() => {
@@ -114,7 +146,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
       ctx.stroke();
     }
 
-    // Grand Squares
+    // Grand Squares & Villages
     for (const n of WORLD_NODES) {
       if (n.kind === 'square') {
         ctx.strokeStyle = '#fbbf24';
@@ -132,6 +164,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
 
     // Active Routes along actual curved road splines
     routes.forEach((r) => {
+      if (r.active === false && !(isDrivingMode && r.id === telemetry.routeLabel)) return;
       if (routeFilter && routeFilter !== r.id) return;
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return;
       ctx.strokeStyle = r.color;
@@ -192,7 +225,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
         ctx.fill();
       }
     });
-  }, [minimapBuses, routes, routeFilter, categoryFilter, minimapExpanded]);
+  }, [minimapBuses, routes, routeFilter, categoryFilter, minimapExpanded, isDrivingMode, telemetry.routeLabel]);
 
   const setKey = (k: string, down: boolean) => {
     keysRef.current[k] = down;
@@ -213,6 +246,8 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
     <Moon key="n" className="w-3.5 h-3.5 text-sky-300" />,
   ];
 
+  const activeRouteObj = routes.find((r) => r.id === telemetry.routeLabel);
+
   return (
     <div className="fixed inset-0 pointer-events-none z-20 select-none">
       {/* Reverse Guide Lines Overlay in Mode 4 (Rear / Reverse Camera) */}
@@ -228,70 +263,101 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
         </svg>
       )}
 
-      {/* Top Bar */}
-      <div className="p-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="pointer-events-auto bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl px-3.5 py-2 shadow-lg">
-          <div className="font-black text-sm text-white tracking-tight">AGS Bus Drive V2</div>
-          <div className="text-xs text-slate-300 font-mono">Sim {telemetry.simClock}</div>
+      {/* Minimal Top Status Strip */}
+      <header className="px-3 pt-2.5 flex flex-wrap items-center justify-between gap-2">
+        {/* Left: Collapsible Fleet Trigger + Active Route & Direction */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            onClick={() => setFleetOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold backdrop-blur-md transition cursor-pointer ${
+              fleetOpen
+                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                : 'bg-slate-950/75 hover:bg-slate-900 text-white border-white/15'
+            }`}
+            title="Toggle Fleet & Route Drawer"
+          >
+            <ListFilter className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Routes</span>
+            <span className="px-1.5 py-0.2 rounded-md bg-black/20 text-[10px]">{routes.length}</span>
+          </button>
+
+          <div className="flex items-center gap-2 bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 shadow-lg">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: activeRouteObj?.color ?? '#fbbf24' }}
+            />
+            <span className="font-black text-xs text-white tracking-tight">
+              {telemetry.routeLabel || telemetry.activeBusLabel}
+            </span>
+            {telemetry.routeDirection && (
+              <span className="hidden lg:inline text-[11px] text-slate-300 truncate max-w-[230px]">
+                {telemetry.routeDirection}
+              </span>
+            )}
+            <span className="text-[11px] font-mono text-amber-300 border-l border-white/10 pl-2">
+              {telemetry.simClock}
+            </span>
+          </div>
         </div>
 
-        {/* Next Signal & Grand Square Countdown */}
-        <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl px-4 py-2 shadow-lg text-xs font-semibold text-white flex items-center gap-2">
+        {/* Center: Signal Ahead Pill */}
+        <div className="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 shadow-lg text-xs font-semibold text-white flex items-center gap-2">
           {telemetry.signalState === 'clear' ? (
-            <span className="text-slate-300">Signals clear</span>
+            <span className="text-slate-400 text-[11px]">Signals Clear</span>
           ) : (
             <>
-              <span className={`w-3 h-3 rounded-full shadow-md ${signalDotColor}`} />
-              <span>
-                {telemetry.signalName ? `${telemetry.signalName}: ` : ''}
-                {telemetry.signalState.toUpperCase()}
+              <span className={`w-2.5 h-2.5 rounded-full shadow-md ${signalDotColor}`} />
+              <span className="text-[11px]">
+                {telemetry.signalName ? `${telemetry.signalName} · ` : ''}
+                <b>{telemetry.signalState.toUpperCase()}</b>
                 {telemetry.signalCountdown > 0 ? ` (${telemetry.signalCountdown}s)` : ''} · {telemetry.signalDist}m
               </span>
             </>
           )}
         </div>
 
-        {/* Right Controls */}
+        {/* Right Cluster: Camera, Sim Controls, Audio & Exit */}
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
-          <button
-            onClick={() => setMobileRoutesOpen((v) => !v)}
-            className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-950/80 border border-white/15 text-xs font-bold text-white"
-          >
-            <ListFilter className="w-3.5 h-3.5" /> Routes
-          </button>
-
-          <button
-            onClick={() => cycleFollowedBus(-1)}
-            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
-            title="Prev Bus (B)"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" /> Bus
-          </button>
-          <button
-            onClick={() => cycleFollowedBus(1)}
-            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
-            title="Next Bus (N)"
-          >
-            Bus <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          {!isDrivingMode && (
+            <div className="inline-flex items-center rounded-xl bg-slate-950/75 border border-white/15 backdrop-blur-md overflow-hidden">
+              <button
+                onClick={() => cycleFollowedBus(-1)}
+                className="inline-flex items-center gap-0.5 px-2 py-1.5 hover:bg-slate-800 text-xs font-bold text-white cursor-pointer"
+                title="Prev Bus (B)"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-1.5 text-[11px] font-semibold text-slate-300 border-x border-white/10">Bus</span>
+              <button
+                onClick={() => cycleFollowedBus(1)}
+                className="inline-flex items-center gap-0.5 px-2 py-1.5 hover:bg-slate-800 text-xs font-bold text-white cursor-pointer"
+                title="Next Bus (N)"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* 6-Mode Camera Selector */}
-          <select
-            value={cameraMode}
-            onChange={(e) => setCameraMode(Number(e.target.value))}
-            aria-label="Camera mode"
-            className="px-2.5 py-2 rounded-xl bg-slate-950/85 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
-          >
-            {CAMERA_MODES.map((m, i) => (
-              <option key={m} value={i}>
-                {i + 1}. {m}
-              </option>
-            ))}
-          </select>
+          <div className="inline-flex items-center gap-1 bg-slate-950/80 border border-white/15 rounded-xl px-2 py-1 backdrop-blur-md">
+            <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <select
+              value={cameraMode}
+              onChange={(e) => setCameraMode(Number(e.target.value))}
+              aria-label="Camera mode"
+              className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+            >
+              {CAMERA_MODES.map((m, i) => (
+                <option key={m} value={i} className="bg-slate-900">
+                  {i + 1}. {m}
+                </option>
+              ))}
+            </select>
+          </div>
 
           {/* Smart Camera Context Pill */}
           {cameraMode === 4 && (
-            <div className="px-2.5 py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1.5 backdrop-blur-md">
+            <div className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1 backdrop-blur-md">
               <Sparkles className="w-3.5 h-3.5" />
               {telemetry.smartCameraContext}
             </div>
@@ -305,7 +371,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
                 if (orbitTargets[idx]) jumpFreeCameraTo(orbitTargets[idx]);
               }}
               defaultValue=""
-              className="max-w-[165px] px-2.5 py-2 rounded-xl bg-slate-950/85 border border-amber-400/50 text-xs font-bold text-amber-200 backdrop-blur-md cursor-pointer"
+              className="max-w-[160px] px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-amber-400/50 text-xs font-bold text-amber-200 backdrop-blur-md cursor-pointer"
             >
               <option value="" disabled>
                 Jump to Hub / Village…
@@ -318,51 +384,36 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
             </select>
           )}
 
-          {isDrivingMode && (
-            <button
-              onClick={() => {
-                SoundEngine.playClick();
-                toggleWipers();
-              }}
-              className={`px-2.5 py-2 rounded-xl border text-xs font-bold backdrop-blur-md cursor-pointer ${
-                wipersOn
-                  ? 'bg-emerald-500/90 border-emerald-300 text-slate-950'
-                  : 'bg-slate-950/80 hover:bg-slate-800 border-white/15 text-white'
-              }`}
-              title="Toggle Wipers (V)"
-            >
-              Wipers
-            </button>
-          )}
-
           <button
             onClick={() => {
               SoundEngine.playClick();
               toggleRouteStrips();
             }}
-            className={`px-2.5 py-2 rounded-xl border text-xs font-bold backdrop-blur-md cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold backdrop-blur-md cursor-pointer ${
               showRouteStrips
                 ? 'bg-sky-500/85 border-sky-300 text-slate-950'
-                : 'bg-slate-950/80 hover:bg-slate-800 border-white/15 text-slate-300'
+                : 'bg-slate-950/75 hover:bg-slate-800 border-white/15 text-slate-300'
             }`}
             title="Toggle Visual Lane Guides"
           >
-            Guides
+            <Layers className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Guides</span>
           </button>
 
           <button
             onClick={togglePause}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/75 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
+            title={paused ? 'Resume Simulation' : 'Pause Simulation'}
           >
             {paused ? <Play className="w-3.5 h-3.5 text-emerald-400" /> : <Pause className="w-3.5 h-3.5" />}
-            {paused ? 'Resume' : 'Pause'}
+            <span className="hidden sm:inline">{paused ? 'Resume' : 'Pause'}</span>
           </button>
 
           <select
             value={simSpeed}
             onChange={(e) => setSimSpeed(Number(e.target.value))}
             aria-label="Simulation speed"
-            className="px-2.5 py-2 rounded-xl bg-slate-950/85 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
+            className="px-2 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
           >
             <option value={1}>1x</option>
             <option value={2}>2x</option>
@@ -372,10 +423,11 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
 
           <button
             onClick={cycleTimeOfDay}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/75 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
+            title="Cycle Time of Day"
           >
             {envIcons[timeOfDay]}
-            {envLabels[timeOfDay]}
+            <span className="hidden sm:inline">{envLabels[timeOfDay]}</span>
           </button>
 
           {isDrivingMode && (
@@ -384,7 +436,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
                 SoundEngine.playHorn();
                 pushToast('HONK!', '#fde047');
               }}
-              className="px-2.5 py-2 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
+              className="p-1.5 rounded-xl bg-amber-400/90 hover:bg-amber-300 text-slate-950 cursor-pointer"
               title="Horn (X)"
             >
               <Megaphone className="w-3.5 h-3.5" />
@@ -396,7 +448,8 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
               updateConfig({ audioEnabled: !audioEnabled }, true);
               SoundEngine.setSettings(!audioEnabled, masterVolume);
             }}
-            className="p-2 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-white/15 text-white backdrop-blur-md cursor-pointer"
+            className="p-1.5 rounded-xl bg-slate-950/75 hover:bg-slate-800 border border-white/15 text-white backdrop-blur-md cursor-pointer"
+            title="Toggle Audio"
           >
             {audioEnabled ? <Volume2 className="w-4 h-4 text-amber-400" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
           </button>
@@ -406,106 +459,145 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
               SoundEngine.stopEngine();
               exitToHome();
             }}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/75 hover:bg-slate-800 border border-white/15 text-xs font-bold text-white backdrop-blur-md cursor-pointer"
           >
-            <Home className="w-3.5 h-3.5" /> Home
+            <Home className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Home</span>
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Left Live Route Filter (All / City / Intercity) */}
-      <div
-        className={`pointer-events-auto absolute left-3.5 top-20 w-68 max-h-[56vh] overflow-y-auto bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-2xl p-3 text-xs shadow-xl ${
-          mobileRoutesOpen ? 'block' : 'hidden md:block'
-        }`}
-      >
-        <div className="flex items-center justify-between mb-2">
-          <span className="font-bold text-white text-sm">Fleet Services</span>
-          {routeFilter && (
-            <button
-              onClick={() => setRouteFilter(null)}
-              className="px-2 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-white cursor-pointer"
-            >
-              Clear
-            </button>
+      {/* Left Stack: Upcoming Stops Strip + Collapsible Fleet Drawer (Zero Overlap) */}
+      <div className="fixed left-3 top-14 flex flex-col gap-2 w-[272px] max-w-[calc(100vw-24px)]">
+        {/* Upcoming Stops Navigation Strip */}
+        <div className="pointer-events-auto bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-2xl px-3 py-2 shadow-xl">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
+                {telemetry.isHalted ? telemetry.bayStepLabel : 'Next Stop'}
+              </span>
+            </div>
+            <span className="text-xs font-black font-mono text-sky-300 shrink-0">
+              {telemetry.isHalted ? `${telemetry.haltRemaining}s` : `${telemetry.nextStopDist} m`}
+            </span>
+          </div>
+          <div className="text-sm font-black text-white truncate mt-0.5">{telemetry.nextStopName}</div>
+          {telemetry.upcomingStops && telemetry.upcomingStops.length > 0 && (
+            <div className="flex items-center gap-1.5 mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-slate-400 overflow-hidden">
+              <span className="uppercase tracking-wider text-slate-500 shrink-0">Then</span>
+              {telemetry.upcomingStops.slice(0, 2).map((stopName, idx) => (
+                <React.Fragment key={stopName + idx}>
+                  {idx > 0 && <span className="text-slate-600">›</span>}
+                  <span className="truncate bg-white/5 px-1.5 py-0.5 rounded text-slate-300">{stopName}</span>
+                </React.Fragment>
+              ))}
+            </div>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-1 mb-2.5">
-          {(['all', 'city', 'intercity'] as const).map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setCategoryFilter(cat)}
-              className={`py-1 rounded-lg text-[11px] font-bold uppercase cursor-pointer ${
-                categoryFilter === cat ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
 
-        <div className="space-y-2">
-          {routes
-            .filter((r) => categoryFilter === 'all' || r.category === categoryFilter)
-            .map((r) => {
-              const active = routeFilter === r.id;
-              return (
-                <div
-                  key={r.id}
-                  onClick={() => setRouteFilter(r.id)}
-                  style={{ borderLeftColor: r.color, borderLeftWidth: '5px' }}
-                  className={`rounded-xl p-2.5 cursor-pointer transition border ${
-                    active ? 'bg-white/20 border-white/35' : 'bg-white/5 border-white/5 hover:bg-white/10'
+        {/* Collapsible Fleet Services Drawer */}
+        {fleetOpen && (
+          <div className="pointer-events-auto max-h-[54vh] overflow-y-auto bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl p-3 text-xs shadow-2xl">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-white text-sm">Fleet Services</span>
+              <div className="flex items-center gap-1">
+                {routeFilter && (
+                  <button
+                    onClick={() => setRouteFilter(null)}
+                    className="px-2 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  onClick={() => setFleetOpen(false)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+                  title="Collapse Fleet Panel"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 mb-2.5">
+              {(['all', 'city', 'intercity'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`py-1 rounded-lg text-[11px] font-bold uppercase cursor-pointer ${
+                    categoryFilter === cat ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white text-xs">{r.id}</span>
-                    <span className="text-[10px] uppercase text-slate-300">{r.category}</span>
-                  </div>
-                  <div className="text-[10px] text-slate-300 mb-1.5 truncate">
-                    {r.stops[0]?.name} ⇄ {r.stops[r.stops.length - 1]?.name}
-                  </div>
-                  <div
-                    className="flex items-center gap-1.5 text-[11px] text-slate-300"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <span>Start</span>
-                    <button
-                      onClick={() => adjustRouteFleet(r.id, true, -1, true)}
-                      className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              {routes
+                .filter((r) => categoryFilter === 'all' || r.category === categoryFilter)
+                .map((r) => {
+                  const active = routeFilter === r.id;
+                  return (
+                    <div
+                      key={r.id}
+                      onClick={() => setRouteFilter(r.id)}
+                      style={{ borderLeftColor: r.color, borderLeftWidth: '4px' }}
+                      className={`rounded-xl p-2 cursor-pointer transition border ${
+                        active ? 'bg-white/20 border-white/35' : 'bg-white/5 border-white/5 hover:bg-white/10'
+                      }`}
                     >
-                      −
-                    </button>
-                    <b className="w-3 text-center text-white">{r.fleetStart}</b>
-                    <button
-                      onClick={() => adjustRouteFleet(r.id, true, 1, true)}
-                      className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
-                    >
-                      +
-                    </button>
-                    <span className="ml-1">End</span>
-                    <button
-                      onClick={() => adjustRouteFleet(r.id, false, -1, true)}
-                      className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
-                    >
-                      −
-                    </button>
-                    <b className="w-3 text-center text-white">{r.fleetEnd}</b>
-                    <button
-                      onClick={() => adjustRouteFleet(r.id, false, 1, true)}
-                      className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-        </div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-white text-xs">{r.id}</span>
+                        <span className="text-[10px] uppercase text-slate-400">{r.category}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-300 mb-1.5 truncate">
+                        {r.stops[0]?.name} ⇄ {r.stops[r.stops.length - 1]?.name}
+                      </div>
+                      <div
+                        className="flex items-center gap-1.5 text-[11px] text-slate-300"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span>Start</span>
+                        <button
+                          onClick={() => adjustRouteFleet(r.id, true, -1, true)}
+                          className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <b className="w-3 text-center text-white">{r.fleetStart}</b>
+                        <button
+                          onClick={() => adjustRouteFleet(r.id, true, 1, true)}
+                          className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                        >
+                          +
+                        </button>
+                        <span className="ml-1">End</span>
+                        <button
+                          onClick={() => adjustRouteFleet(r.id, false, -1, true)}
+                          className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <b className="w-3 text-center text-white">{r.fleetEnd}</b>
+                        <button
+                          onClick={() => adjustRouteFleet(r.id, false, 1, true)}
+                          className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Expandable Regional Minimap */}
-      <div className="hidden md:block pointer-events-auto absolute right-3.5 top-20">
+      {/* Top-Right Expandable Regional Minimap */}
+      <div className="hidden md:block pointer-events-auto absolute right-3 top-14">
         <div className="relative rounded-2xl bg-slate-950/75 backdrop-blur-md border border-white/15 shadow-xl overflow-hidden">
           <canvas
             ref={mmRef}
@@ -539,100 +631,185 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
         ))}
       </div>
 
-      {/* Bottom-Right Telemetry, Transmission & Indicators */}
-      <div className="absolute right-3.5 bottom-24 md:bottom-4 bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl p-3.5 shadow-2xl min-w-[270px] text-right">
-        <div className="flex items-center justify-between gap-3">
-          {/* Gear & Indicators */}
-          <div className="flex items-center gap-2">
-            <span
-              className={`px-2 py-0.5 rounded-md text-xs font-black ${
-                telemetry.gear === 'R'
-                  ? 'bg-rose-500 text-white'
-                  : telemetry.gear === 'N'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'bg-emerald-500 text-slate-950'
-              }`}
-            >
-              {telemetry.gear}
-            </span>
-            <span
-              className={`text-sm font-black ${
-                telemetry.leftIndicator || telemetry.hazards ? 'text-emerald-400 animate-pulse' : 'text-slate-600'
-              }`}
-            >
-              ◀
-            </span>
-            <span
-              className={`text-sm font-black ${
-                telemetry.rightIndicator || telemetry.hazards ? 'text-emerald-400 animate-pulse' : 'text-slate-600'
-              }`}
-            >
-              ▶
-            </span>
+      {/* Compact Bottom-Right Driver Instrument Pod + Controls Popover */}
+      <div className="pointer-events-auto fixed right-3 bottom-24 md:bottom-3.5 flex flex-col items-end gap-2">
+        {controlsOpen && (
+          <div className="w-72 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/15 p-3.5 shadow-2xl text-xs">
+            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-white/10">
+              <span className="font-black text-white">Keyboard & Bus Controls</span>
+              <button
+                onClick={() => setControlsOpen(false)}
+                className="p-0.5 rounded hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-[11px]">
+              <div className="text-slate-400">Throttle / Brake</div>
+              <div className="text-right font-mono font-bold text-white">W / S</div>
+              <div className="text-slate-400">Steer Left / Right</div>
+              <div className="text-right font-mono font-bold text-white">A / D</div>
+              <div className="text-slate-400">Air / Service Brake</div>
+              <div className="text-right font-mono font-bold text-white">Space</div>
+              <div className="text-slate-400">Gear D/N/R · Reverse</div>
+              <div className="text-right font-mono font-bold text-white">G · R</div>
+              <div className="text-slate-400">Park Brake Toggle</div>
+              <div className="text-right font-mono font-bold text-white">F</div>
+              <div className="text-slate-400">L / R / Hazards</div>
+              <div className="text-right font-mono font-bold text-white">Q / Shift+E / H</div>
+              <div className="text-slate-400">Doors / Lights / Wipers</div>
+              <div className="text-right font-mono font-bold text-white">K / L / V</div>
+              <div className="text-slate-400">Horn</div>
+              <div className="text-right font-mono font-bold text-white">X</div>
+              <div className="text-slate-400">Camera Modes 1–6</div>
+              <div className="text-right font-mono font-bold text-white">1–6 / C</div>
+            </div>
+          </div>
+        )}
+
+        <div className="bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl min-w-[260px]">
+          <div className="flex items-center justify-between gap-3">
+            {/* Gear & Indicators */}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => isDrivingMode && dispatchKey('g')}
+                disabled={!isDrivingMode}
+                title="Cycle Gear (G)"
+                className={`px-2 py-0.5 rounded-md text-xs font-black cursor-pointer disabled:cursor-default ${
+                  telemetry.gear === 'R'
+                    ? 'bg-rose-500 text-white'
+                    : telemetry.gear === 'N'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-emerald-500 text-slate-950'
+                }`}
+              >
+                {telemetry.gear}
+              </button>
+              <button
+                onClick={() => isDrivingMode && dispatchKey('q')}
+                disabled={!isDrivingMode}
+                title="Left Signal (Q)"
+                className={`text-sm font-black cursor-pointer disabled:cursor-default ${
+                  telemetry.leftIndicator || telemetry.hazards ? 'text-emerald-400 animate-pulse' : 'text-slate-600'
+                }`}
+              >
+                ◀
+              </button>
+              <button
+                onClick={() => isDrivingMode && dispatchKey('E', true)}
+                disabled={!isDrivingMode}
+                title="Right Signal (Shift+E)"
+                className={`text-sm font-black cursor-pointer disabled:cursor-default ${
+                  telemetry.rightIndicator || telemetry.hazards ? 'text-emerald-400 animate-pulse' : 'text-slate-600'
+                }`}
+              >
+                ▶
+              </button>
+            </div>
+
+            <div className="flex items-baseline gap-1">
+              <span className="text-3xl font-black font-mono text-white leading-none">
+                {String(telemetry.speedKmh).padStart(3, '0')}
+              </span>
+              <span className="text-[11px] text-slate-400">km/h</span>
+            </div>
           </div>
 
-          <div className="flex items-baseline gap-1">
-            <span className="text-4xl font-black font-mono text-white leading-none">
-              {String(telemetry.speedKmh).padStart(3, '0')}
-            </span>
-            <span className="text-xs text-slate-300">km/h</span>
+          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden my-2">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-150"
+              style={{ width: `${speedPct}%` }}
+            />
           </div>
-        </div>
 
-        <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden my-2">
-          <div
-            className="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-150"
-            style={{ width: `${speedPct}%` }}
-          />
-        </div>
+          {/* Interactive Vehicle Status Toggles */}
+          <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
+            <button
+              onClick={() => isDrivingMode && dispatchKey('k')}
+              disabled={!isDrivingMode}
+              title="Toggle Doors when stopped (K)"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer disabled:cursor-default ${
+                telemetry.doorsOpen
+                  ? 'bg-sky-500/25 text-sky-200 border-sky-400/40'
+                  : 'bg-white/5 text-slate-400 border-transparent hover:border-white/15'
+              }`}
+            >
+              <DoorOpen className="w-3 h-3" /> Doors
+            </button>
 
-        {/* Status Pills */}
-        <div className="flex flex-wrap justify-end gap-1.5 mb-2">
-          {telemetry.handbrake && (
-            <span className="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-bold">
-              PARK BRAKE
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                telemetry.kneeling ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40' : 'bg-white/5 text-slate-500'
+              }`}
+            >
+              Kneel
             </span>
-          )}
-          <span
-            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-              telemetry.doorsOpen ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40' : 'bg-white/5 text-slate-400'
-            }`}
-          >
-            DOORS {telemetry.doorsOpen ? 'OPEN' : 'SHUT'}
-          </span>
-          <span
-            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-              telemetry.kneeling ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40' : 'bg-white/5 text-slate-400'
-            }`}
-          >
-            KNEEL
-          </span>
-          <span
-            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-              telemetry.lightsOn ? 'bg-yellow-500/25 text-yellow-200 border border-yellow-400/40' : 'bg-white/5 text-slate-400'
-            }`}
-          >
-            LIGHTS
-          </span>
-        </div>
 
-        <div className="text-xs text-slate-200 font-medium">
-          Pax <b className="text-white">{telemetry.passengers}/{telemetry.capacity}</b>
-          {isDrivingMode && (
-            <>
-              {' '}· Score <b className="text-amber-400">{telemetry.score}</b>
-            </>
-          )}
-        </div>
+            <button
+              onClick={() => isDrivingMode && dispatchKey('l')}
+              disabled={!isDrivingMode}
+              title="Toggle Headlights (L)"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer disabled:cursor-default ${
+                telemetry.lightsOn
+                  ? 'bg-yellow-500/25 text-yellow-200 border-yellow-400/40'
+                  : 'bg-white/5 text-slate-400 border-transparent hover:border-white/15'
+              }`}
+            >
+              <Lightbulb className="w-3 h-3" /> Lights
+            </button>
 
-        <div className="text-xs text-sky-300 mt-0.5 font-semibold">
-          {telemetry.isHalted
-            ? `${telemetry.bayStepLabel} · ${telemetry.haltRemaining}s`
-            : `${telemetry.routeLabel} · Next: ${telemetry.nextStopName} (${telemetry.nextStopDist}m)`}
-        </div>
+            {isDrivingMode && (
+              <button
+                onClick={() => {
+                  SoundEngine.playClick();
+                  toggleWipers();
+                }}
+                title="Toggle Wipers (V)"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                  wipersOn
+                    ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                    : 'bg-white/5 text-slate-400 border-transparent hover:border-white/15'
+                }`}
+              >
+                <CloudRain className="w-3 h-3" /> Wipers
+              </button>
+            )}
 
-        <div className="hidden md:block text-[10px] text-slate-400 mt-1.5">
-          W/S A/D Space · R/G Gear · F Brake · Q/Shift+E/H Signals · K Doors · L Lights · V Wipers · 1–6 Cam
+            {isDrivingMode && (
+              <button
+                onClick={() => dispatchKey('f')}
+                title="Toggle Park Brake (F)"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                  telemetry.handbrake
+                    ? 'bg-rose-500/30 text-rose-200 border-rose-400/50'
+                    : 'bg-white/5 text-slate-400 border-transparent hover:border-white/15'
+                }`}
+              >
+                <OctagonAlert className="w-3 h-3" /> Park
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-300 pt-1 border-t border-white/10">
+            <div>
+              Pax <b className="text-white">{telemetry.passengers}/{telemetry.capacity}</b>
+              {isDrivingMode && (
+                <>
+                  {' '}
+                  · Score <b className="text-amber-400">{telemetry.score}</b>
+                </>
+              )}
+            </div>
+            <button
+              onClick={() => setControlsOpen((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                controlsOpen ? 'bg-amber-400 text-slate-950' : 'bg-white/10 hover:bg-white/15 text-slate-200'
+              }`}
+              title="Keyboard & Driving Controls (?)"
+            >
+              <HelpCircle className="w-3 h-3" /> Controls
+            </button>
+          </div>
         </div>
       </div>
 

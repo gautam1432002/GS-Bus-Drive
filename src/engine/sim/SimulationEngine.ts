@@ -158,7 +158,11 @@ export class SimulationEngine {
     this.routeFilter = null;
     this.followedBus = null;
 
-    this.routesList = opts.routes.map((def) => this.createActiveRoute(def));
+    const activeDefs = opts.routes.filter(
+      (r) => r.active !== false || (opts.isDrivingMode && r.id === opts.selectedRouteId)
+    );
+    const spawnDefs = activeDefs.length > 0 ? activeDefs : opts.routes.slice(0, 1);
+    this.routesList = spawnDefs.map((def) => this.createActiveRoute(def));
 
     // Spawn Outbound (origin 1, Start -> End) and Inbound (origin 0, End -> Start) on their respective right-hand lanes
     for (const active of this.routesList) {
@@ -1204,6 +1208,12 @@ export class SimulationEngine {
       const ai = !isPlayer ? (activeBus as AiBusEntity) : null;
       const bayLabels = ['Cruising', 'Approaching Bay', 'Diverging / Queueing', 'Docked · Boarding', 'Merging Out'];
 
+      const upcomingStops = stops
+        .slice(activeBus.nextStopIdx + 1, activeBus.nextStopIdx + 3)
+        .map((s) => s.stop.name);
+      const firstStopName = stops[0]?.stop.name || '';
+      const lastStopName = stops[stops.length - 1]?.stop.name || '';
+
       this.callbacks.onTelemetry({
         simClock: `${hh}:${mm}`,
         simSeconds: this.simTime,
@@ -1220,6 +1230,8 @@ export class SimulationEngine {
         redLightViolations: this.redLightViolations,
         nextStopName: nextStop?.stop.name || '',
         nextStopDist: distToNext,
+        upcomingStops,
+        routeDirection: firstStopName && lastStopName ? `${firstStopName} → ${lastStopName}` : '',
         haltRemaining: p ? Math.max(0, Math.ceil(p.haltTimer)) : Math.max(0, Math.ceil(ai?.haltTimer || 0)),
         isHalted: p ? p.haltTimer > 0.05 : ai?.bayStep === 3,
         inBusBay: Boolean(nextStop?.isBay && distToNext < 24),

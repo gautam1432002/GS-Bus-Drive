@@ -110,6 +110,7 @@ export interface RouteStopRef {
 
 export interface RouteDef {
   id: string;
+  active?: boolean;
   category: RouteCategory;
   color: string;
   busModel: number; // index into BUS_ARCHETYPES
@@ -173,6 +174,8 @@ export interface HudTelemetry {
   redLightViolations: number;
   nextStopName: string;
   nextStopDist: number;
+  upcomingStops?: string[];
+  routeDirection?: string;
   haltRemaining: number;
   isHalted: boolean;
   inBusBay: boolean;
