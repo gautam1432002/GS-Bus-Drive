@@ -24,15 +24,18 @@ import {
 import { createLabelSprite } from '../world/DistrictBuildings';
 import { getSignalState } from '../world/SignalController';
 import { TERMINALS } from '../world/TerminalBuilder';
-import { WORLD_EDGES, WORLD_NODES, getDriveSurfaceHeight, getEdgeSpline } from '../world/WorldGraph';
+import { NODE_MAP, WORLD_EDGES, WORLD_NODES, getDriveSurfaceHeight, getEdgeSpline } from '../world/WorldGraph';
 import {
   CompiledRouteTrajectory,
   DirectedLanePath,
+  DirectedStopTarget,
+  TrajectorySample,
+  clearRouteTrajectoryCache,
   compileRouteTrajectory,
   sampleCompiledTrajectory,
 } from './Pathfinding';
 
-type BayStateStep = 0 | 1 | 2 | 3 | 4; // 0: cruise, 1: approach+blink, 2: entry diverge/queue, 3: docked+kneel+doors, 4: safe exit merge
+export type StopState = 'CRUISING' | 'PULLING_IN' | 'STOPPED' | 'MERGING_OUT';
 
 interface ActiveRoute {
   def: RouteDef;
@@ -44,6 +47,7 @@ interface ActiveRoute {
 }
 
 interface AiBusEntity {
+  id: number;
   route: ActiveRoute;
   rig: MechanicalRig;
   dyn: VehicleDynamicState;
@@ -51,9 +55,16 @@ interface AiBusEntity {
   leg: 'outbound' | 'inbound';
   s: number;
   v: number;
-  bayStep: BayStateStep;
+  stopState: StopState;
   haltTimer: number;
   nextStopIdx: number;
+  completedStopIndices: Set<number>;
+  activeStopTarget: DirectedStopTarget | null;
+  activeQueueKey: string | null;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  worldYaw: number;
   load: number;
   origin: 0 | 1;
   braking: boolean;
@@ -109,6 +120,67 @@ export interface SimulationCallbacks {
   onOrbitTargets: (targets: OrbitTarget[]) => void;
 }
 
+interface EdgeAdjEntry {
+  edgeIdx: number;
+  dir: 1 | -1;
+}
+
+interface EdgeAabb {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  minY: number;
+  maxY: number;
+  maxLat: number;
+}
+
+// Precomputed zero-allocation lookup tables for traffic and drivable surface tests
+const NODE_ADJACENCY = new Map<string, EdgeAdjEntry[]>();
+const EDGE_AABBS: EdgeAabb[] = [];
+const SIGNAL_NODES = WORLD_NODES.filter((n) => n.kind === 'signal' || n.kind === 'square');
+
+(function initStaticWorldLookups() {
+  for (let i = 0; i < WORLD_EDGES.length; i++) {
+    const edge = WORLD_EDGES[i];
+    const fromList = NODE_ADJACENCY.get(edge.from) || [];
+    fromList.push({ edgeIdx: i, dir: 1 });
+    NODE_ADJACENCY.set(edge.from, fromList);
+
+    const toList = NODE_ADJACENCY.get(edge.to) || [];
+    toList.push({ edgeIdx: i, dir: -1 });
+    NODE_ADJACENCY.set(edge.to, toList);
+
+    const spec = ROAD_CLASS_SPECS[edge.roadClass];
+    const maxLat = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5 + 4.4;
+    const { samples } = getEdgeSpline(edge.id);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let k = 0; k < samples.length; k++) {
+      const sp = samples[k];
+      if (sp.x < minX) minX = sp.x;
+      if (sp.x > maxX) maxX = sp.x;
+      if (sp.z < minZ) minZ = sp.z;
+      if (sp.z > maxZ) maxZ = sp.z;
+      if (sp.y < minY) minY = sp.y;
+      if (sp.y > maxY) maxY = sp.y;
+    }
+    EDGE_AABBS.push({
+      minX: minX - maxLat,
+      maxX: maxX + maxLat,
+      minZ: minZ - maxLat,
+      maxZ: maxZ + maxLat,
+      minY: minY - 3.5,
+      maxY: maxY + 3.5,
+      maxLat,
+    });
+  }
+})();
+
 export class SimulationEngine {
   public rootGroup = new THREE.Group();
   public routesList: ActiveRoute[] = [];
@@ -122,6 +194,8 @@ export class SimulationEngine {
   public passengersServed = 0;
   public redLightViolations = 0;
 
+  private nextBusEntityId = 1;
+  private stopQueues = new Map<string, number[]>();
   private signalCycleSpeed = 1.0;
   private trafficDensity = 36;
   private routeFilter: string | null = null;
@@ -130,6 +204,12 @@ export class SimulationEngine {
   private timeOfDay: TimeOfDay = 0;
   private hudTimer = 0;
   private callbacks: SimulationCallbacks;
+
+  // Reusable scratch buffers to eliminate per-frame heap allocations
+  private _poseScratch: TrajectorySample = { x: 0, y: 0, z: 0, dx: 0, dz: -1, curvature: 0 };
+  private _sampleScratch: TrajectorySample = { x: 0, y: 0, z: 0, dx: 0, dz: -1, curvature: 0 };
+  private _trafficPt = new THREE.Vector3();
+  private _trafficTan = new THREE.Vector3();
 
   constructor(callbacks: SimulationCallbacks) {
     this.callbacks = callbacks;
@@ -148,11 +228,12 @@ export class SimulationEngine {
     timeOfDay: TimeOfDay;
   }): void {
     this.dispose();
+    clearRouteTrajectoryCache();
     this.simTime = 0;
     this.score = 0;
     this.passengersServed = 0;
     this.redLightViolations = 0;
-    this.trafficDensity = opts.trafficDensity;
+    this.trafficDensity = Math.min(200, Math.max(0, opts.trafficDensity));
     this.signalCycleSpeed = opts.signalCycleSpeed;
     this.timeOfDay = opts.timeOfDay;
     this.routeFilter = null;
@@ -164,7 +245,7 @@ export class SimulationEngine {
     const spawnDefs = activeDefs.length > 0 ? activeDefs : opts.routes.slice(0, 1);
     this.routesList = spawnDefs.map((def) => this.createActiveRoute(def));
 
-    // Spawn Outbound (origin 1, Start -> End) and Inbound (origin 0, End -> Start) on their respective right-hand lanes
+    // Spawn Outbound (origin 1, Start -> End) and Inbound (origin 0, End -> Start) on right-hand main lanes
     for (const active of this.routesList) {
       const r = active.def;
       const outLen = active.trajectory.outbound.totalLength;
@@ -172,13 +253,13 @@ export class SimulationEngine {
 
       if (outLen >= 20) {
         for (let i = 0; i < r.fleetStart; i++) {
-          const s = (outLen * (i + 0.4)) / Math.max(1, r.fleetStart + 0.8);
+          const s = (outLen * (i + 0.35)) / Math.max(1, r.fleetStart + 0.8);
           this.spawnAiBus(active, 'outbound', s, 1, opts);
         }
       }
       if (inLen >= 20) {
         for (let i = 0; i < r.fleetEnd; i++) {
-          const s = (inLen * (i + 0.4)) / Math.max(1, r.fleetEnd + 0.8);
+          const s = (inLen * (i + 0.35)) / Math.max(1, r.fleetEnd + 0.8);
           this.spawnAiBus(active, 'inbound', s, 0, opts);
         }
       }
@@ -189,7 +270,7 @@ export class SimulationEngine {
         this.routesList.find((r) => r.def.id === opts.selectedRouteId) || this.routesList[0];
       const legTraj = targetRoute.trajectory.outbound;
       const startStop = legTraj.stopArcPositions[0];
-      const p0 = sampleCompiledTrajectory(legTraj, 6);
+      const p0 = sampleCompiledTrajectory(legTraj, 6, this._poseScratch);
 
       const archIdx =
         targetRoute.def.category === 'city'
@@ -251,7 +332,7 @@ export class SimulationEngine {
       SoundEngine.stopEngine();
     }
 
-    this.buildTraffic(opts.trafficDensity);
+    this.buildTraffic(this.trafficDensity);
     this.emitOrbitTargets();
   }
 
@@ -276,43 +357,29 @@ export class SimulationEngine {
   }
 
   private buildLaneStripMesh(leg: DirectedLanePath, color: string): THREE.Mesh | null {
-    // Only render subtle lane overlay strips along road lanes (never cutting across Terminal aprons)
-    const roadRuns: typeof leg.waypoints[] = [];
-    let currentRun: typeof leg.waypoints = [];
-    for (const wp of leg.waypoints) {
-      if (wp.isTerminalApron) {
-        if (currentRun.length >= 2) roadRuns.push(currentRun);
-        currentRun = [];
-      } else {
-        currentRun.push(wp);
-      }
-    }
-    if (currentRun.length >= 2) roadRuns.push(currentRun);
-    if (roadRuns.length === 0) return null;
+    const wps = leg.waypoints;
+    if (wps.length < 2) return null;
 
     const positions: number[] = [];
     const indices: number[] = [];
     const halfW = 0.42;
 
-    for (const run of roadRuns) {
-      const baseVertex = positions.length / 3;
-      for (let i = 0; i < run.length; i++) {
-        const w = run[i];
-        const nx = -w.tz;
-        const nz = w.tx;
-        const y = w.y + 0.08;
-        positions.push(
-          w.x - nx * halfW,
-          y,
-          w.z - nz * halfW,
-          w.x + nx * halfW,
-          y,
-          w.z + nz * halfW
-        );
-        if (i < run.length - 1) {
-          const v0 = baseVertex + i * 2;
-          indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
-        }
+    for (let i = 0; i < wps.length; i++) {
+      const w = wps[i];
+      const nx = -w.tz;
+      const nz = w.tx;
+      const y = w.y + 0.075;
+      positions.push(
+        w.x - nx * halfW,
+        y,
+        w.z - nz * halfW,
+        w.x + nx * halfW,
+        y,
+        w.z + nz * halfW
+      );
+      if (i < wps.length - 1) {
+        const v0 = i * 2;
+        indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
       }
     }
 
@@ -324,13 +391,58 @@ export class SimulationEngine {
     const stripMat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.42,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -5,
       polygonOffsetUnits: -5,
     });
     return new THREE.Mesh(geo, stripMat);
+  }
+
+  private addSingleStopMarkers(
+    stripGroup: THREE.Group,
+    leg: DirectedLanePath,
+    color: string,
+    placedKeys: Set<string>
+  ): void {
+    const stops = leg.stopArcPositions;
+    if (stops.length <= 2) return;
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
+    });
+    const borderMat = new THREE.LineBasicMaterial({ color });
+
+    for (let i = 1; i < stops.length - 1; i++) {
+      const st = stops[i];
+      if (!st.isBay) continue;
+      const key = st.bayDef ? st.bayDef.id : `${Math.round(st.x)}:${Math.round(st.z)}`;
+      if (placedKeys.has(key)) continue;
+      placedKeys.add(key);
+
+      const boxGeo = new THREE.PlaneGeometry(3.4, 12.6);
+      const boxMesh = new THREE.Mesh(boxGeo, fillMat);
+      boxMesh.rotation.order = 'YXZ';
+      boxMesh.rotation.y = st.yaw;
+      boxMesh.rotation.x = -Math.PI / 2;
+      boxMesh.position.set(st.x, st.y + 0.055, st.z);
+
+      const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+      const edgeLine = new THREE.LineSegments(edgeGeo, borderMat);
+      edgeLine.rotation.order = 'YXZ';
+      edgeLine.rotation.y = st.yaw;
+      edgeLine.rotation.x = -Math.PI / 2;
+      edgeLine.position.set(st.x, st.y + 0.06, st.z);
+
+      stripGroup.add(boxMesh, edgeLine);
+    }
   }
 
   private createActiveRoute(def: RouteDef): ActiveRoute {
@@ -342,6 +454,10 @@ export class SimulationEngine {
     const inMesh = this.buildLaneStripMesh(trajectory.inbound, def.color);
     if (inMesh) stripGroup.add(inMesh);
 
+    const placedStopKeys = new Set<string>();
+    this.addSingleStopMarkers(stripGroup, trajectory.outbound, def.color, placedStopKeys);
+    this.addSingleStopMarkers(stripGroup, trajectory.inbound, def.color, placedStopKeys);
+
     stripGroup.visible = this.showRouteStrips;
     this.rootGroup.add(stripGroup);
     return {
@@ -352,6 +468,50 @@ export class SimulationEngine {
       pendingDispatch: [0, 0],
       nextDispatchTime: [0, 0],
     };
+  }
+
+  private getStopQueueKey(bus: AiBusEntity, stopTarget: DirectedStopTarget): string {
+    return stopTarget.bayDef
+      ? stopTarget.bayDef.id
+      : `${bus.route.def.id}:${bus.leg}:${stopTarget.stopIndex}`;
+  }
+
+  private enqueueStop(queueKey: string, busId: number): number {
+    let q = this.stopQueues.get(queueKey);
+    if (!q) {
+      q = [];
+      this.stopQueues.set(queueKey, q);
+    }
+    let idx = q.indexOf(busId);
+    if (idx === -1) {
+      if (q.length < 32) {
+        q.push(busId);
+        idx = q.length - 1;
+      } else {
+        return q.length;
+      }
+    }
+    return idx;
+  }
+
+  private releaseStopQueue(bus: AiBusEntity): void {
+    if (bus.activeQueueKey) {
+      const q = this.stopQueues.get(bus.activeQueueKey);
+      if (q) {
+        const idx = q.indexOf(bus.id);
+        if (idx !== -1) q.splice(idx, 1);
+        if (q.length === 0) this.stopQueues.delete(bus.activeQueueKey);
+      }
+      bus.activeQueueKey = null;
+    }
+    // Also clean from any waiting queues this bus belonged to
+    for (const [k, q] of this.stopQueues.entries()) {
+      const idx = q.indexOf(bus.id);
+      if (idx !== -1) {
+        q.splice(idx, 1);
+        if (q.length === 0) this.stopQueues.delete(k);
+      }
+    }
   }
 
   private spawnAiBus(
@@ -391,7 +551,13 @@ export class SimulationEngine {
     this.rootGroup.add(rig.root);
 
     const legTraj = route.trajectory[leg];
+    const pose = sampleCompiledTrajectory(legTraj, s, this._poseScratch);
+    const nextStopIdx = this.findNextStopIndex(legTraj, s);
+    const completedStopIndices = new Set<number>();
+    for (let i = 0; i < nextStopIdx; i++) completedStopIndices.add(i);
+
     const bus: AiBusEntity = {
+      id: this.nextBusEntityId++,
       route,
       rig,
       dyn: createVehicleDynamicState(),
@@ -399,9 +565,16 @@ export class SimulationEngine {
       leg,
       s,
       v: 0,
-      bayStep: 0,
+      stopState: 'CRUISING',
       haltTimer: 0,
-      nextStopIdx: this.findNextStopIndex(legTraj, s),
+      nextStopIdx,
+      completedStopIndices,
+      activeStopTarget: null,
+      activeQueueKey: null,
+      worldX: pose.x,
+      worldY: pose.y,
+      worldZ: pose.z,
+      worldYaw: Math.atan2(-pose.dx, -pose.dz),
       load: Math.floor(Math.random() * archetype.capacity * 0.55),
       origin,
       braking: false,
@@ -412,7 +585,8 @@ export class SimulationEngine {
       stuckTimer: 0,
     };
 
-    this.positionAiBus(bus, true, 0);
+    rig.root.position.set(bus.worldX, bus.worldY, bus.worldZ);
+    rig.root.rotation.y = bus.worldYaw;
     route.buses.push(bus);
     this.aiFleet.push(bus);
     return bus;
@@ -421,32 +595,28 @@ export class SimulationEngine {
   private findNextStopIndex(legTraj: DirectedLanePath, s: number): number {
     const stops = legTraj.stopArcPositions;
     if (stops.length === 0) return 0;
-    for (let i = 0; i < stops.length; i++) {
-      if (stops[i].sForward > s + 2) return i;
+    for (let i = 1; i < stops.length; i++) {
+      if (stops[i].entryS > s + 2) return i;
     }
     return stops.length - 1;
   }
 
-  private positionAiBus(bus: AiBusEntity, snap: boolean, dt: number): void {
-    const legTraj = bus.route.trajectory[bus.leg];
-    const pose = sampleCompiledTrajectory(legTraj, bus.s);
+  private syncAiBusTransform(bus: AiBusEntity, snap: boolean, dt: number): void {
     const m = bus.rig.root;
-    const k = snap ? 1 : Math.min(1, dt * 10);
+    const k = snap ? 1 : Math.min(1, dt * 12);
+    m.position.x += (bus.worldX - m.position.x) * k;
+    m.position.y += (bus.worldY - m.position.y) * Math.min(1, snap ? 1 : dt * 16);
+    m.position.z += (bus.worldZ - m.position.z) * k;
 
-    m.position.x += (pose.x - m.position.x) * k;
-    m.position.y = pose.y;
-    m.position.z += (pose.z - m.position.z) * k;
-
-    const targetYaw = Math.atan2(-pose.dx, -pose.dz);
-    let diff = targetYaw - m.rotation.y;
+    let diff = bus.worldYaw - m.rotation.y;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    m.rotation.y += diff * (snap ? 1 : Math.min(1, dt * 8));
-    bus.steerInput = THREE.MathUtils.clamp(pose.curvature * 1.1 + diff * 1.2, -1, 1);
+    m.rotation.y += diff * (snap ? 1 : Math.min(1, dt * 10));
   }
 
   private buildTraffic(count: number): void {
+    const capped = Math.min(200, Math.max(0, count));
     const classes: TrafficVehicleClass[] = ['sedan', 'suv', 'hatchback', 'van', 'taxi'];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < capped; i++) {
       const cls = classes[i % classes.length];
       const rig = buildTrafficVehicle(cls, i);
       this.rootGroup.add(rig.root);
@@ -466,11 +636,15 @@ export class SimulationEngine {
   }
 
   public setTrafficDensity(count: number): void {
-    this.trafficDensity = count;
-    while (this.traffic.length < count) {
+    const capped = Math.min(200, Math.max(0, count));
+    this.trafficDensity = capped;
+    const classes: TrafficVehicleClass[] = ['sedan', 'suv', 'hatchback', 'van', 'taxi'];
+    let guard = 0;
+    while (this.traffic.length < capped && guard < 200) {
+      guard++;
       const i = this.traffic.length;
-      const classes: TrafficVehicleClass[] = ['sedan', 'suv', 'hatchback', 'van', 'taxi'];
-      const rig = buildTrafficVehicle(classes[i % classes.length], i);
+      const cls = classes[i % classes.length];
+      const rig = buildTrafficVehicle(cls, i);
       this.rootGroup.add(rig.root);
       const edgeIndex = i % WORLD_EDGES.length;
       const len = getEdgeSpline(WORLD_EDGES[edgeIndex].id).length;
@@ -484,9 +658,9 @@ export class SimulationEngine {
         wheelSpin: 0,
       });
     }
-    this.traffic.forEach((t, idx) => {
-      t.rig.root.visible = idx < count;
-    });
+    for (let i = 0; i < this.traffic.length; i++) {
+      this.traffic[i].rig.root.visible = i < capped;
+    }
   }
 
   private isRouteVisible(def: RouteDef): boolean {
@@ -497,20 +671,26 @@ export class SimulationEngine {
 
   public setShowRouteStrips(show: boolean): void {
     this.showRouteStrips = show;
-    this.routesList.forEach((r) => {
+    for (let i = 0; i < this.routesList.length; i++) {
+      const r = this.routesList[i];
       r.stripGroup.visible = show && this.isRouteVisible(r.def);
-    });
+    }
   }
 
-  public setRouteFilter(routeId: string | null, categoryFilter: 'all' | 'city' | 'intercity' = this.categoryFilter): void {
+  public setRouteFilter(
+    routeId: string | null,
+    categoryFilter: 'all' | 'city' | 'intercity' = this.categoryFilter
+  ): void {
     this.routeFilter = routeId;
     this.categoryFilter = categoryFilter;
-    this.routesList.forEach((r) => {
+    for (let i = 0; i < this.routesList.length; i++) {
+      const r = this.routesList[i];
       r.stripGroup.visible = this.showRouteStrips && this.isRouteVisible(r.def);
-    });
-    this.aiFleet.forEach((b) => {
+    }
+    for (let i = 0; i < this.aiFleet.length; i++) {
+      const b = this.aiFleet[i];
       b.rig.root.visible = this.isRouteVisible(b.route.def);
-    });
+    }
     if (this.followedBus && !this.followedBus.rig.root.visible) {
       this.followedBus = this.aiFleet.find((b) => b.rig.root.visible) || null;
     }
@@ -529,20 +709,30 @@ export class SimulationEngine {
     if (!active) return;
 
     if (delta > 0) {
-      active.pendingDispatch[origin] += delta;
+      active.pendingDispatch[origin] += Math.min(20, delta);
     } else {
-      let toRemove = Math.abs(delta);
-      while (toRemove > 0) {
+      let toRemove = Math.min(50, Math.abs(delta));
+      let guard = 0;
+      while (toRemove > 0 && guard < 50) {
+        guard++;
         if (active.pendingDispatch[origin] > 0) {
           active.pendingDispatch[origin]--;
         } else {
-          const matching = active.buses.filter((b) => b.origin === origin);
-          const victim = matching[matching.length - 1];
+          let victim: AiBusEntity | undefined;
+          for (let i = active.buses.length - 1; i >= 0; i--) {
+            if (active.buses[i].origin === origin) {
+              victim = active.buses[i];
+              break;
+            }
+          }
           if (victim) {
+            this.releaseStopQueue(victim);
             this.rootGroup.remove(victim.rig.root);
             disposeObjectTree(victim.rig.root);
-            active.buses.splice(active.buses.indexOf(victim), 1);
-            this.aiFleet.splice(this.aiFleet.indexOf(victim), 1);
+            const rIdx = active.buses.indexOf(victim);
+            if (rIdx !== -1) active.buses.splice(rIdx, 1);
+            const fIdx = this.aiFleet.indexOf(victim);
+            if (fIdx !== -1) this.aiFleet.splice(fIdx, 1);
             if (this.followedBus === victim) {
               this.followedBus = this.aiFleet.find((b) => b.rig.root.visible) || null;
             }
@@ -554,7 +744,7 @@ export class SimulationEngine {
   }
 
   public step(
-    dt: number,
+    rawDt: number,
     opts: {
       paused: boolean;
       simSpeed: number;
@@ -570,21 +760,27 @@ export class SimulationEngine {
   ): void {
     this.timeOfDay = opts.timeOfDay;
     const lightsOn = opts.timeOfDay > 0;
+    const clampedDt = Math.min(Math.max(rawDt, 0), 0.05);
 
     if (!opts.paused) {
-      for (let sub = 0; sub < opts.simSpeed; sub++) {
-        this.simTick(dt, opts);
+      // Capped substeps & total sim delta so 10x speed or tab-focus spikes never freeze CPU
+      const totalSimDt = Math.min(0.24, clampedDt * opts.simSpeed);
+      const substeps = opts.simSpeed <= 1 ? 1 : opts.simSpeed <= 2 ? 2 : 4;
+      const subDt = totalSimDt / substeps;
+      for (let sub = 0; sub < substeps; sub++) {
+        this.simTick(subDt, opts);
       }
       if (this.player) {
-        this.stepPlayerBus(dt, opts.keys);
+        this.stepPlayerBus(clampedDt, opts.keys);
       }
     }
 
-    for (const b of this.aiFleet) {
+    for (let i = 0; i < this.aiFleet.length; i++) {
+      const b = this.aiFleet[i];
       if (!opts.paused) {
-        this.positionAiBus(b, opts.simSpeed > 1, dt);
+        this.syncAiBusTransform(b, opts.simSpeed > 2, clampedDt);
       }
-      const doorsOpen = b.bayStep === 3;
+      const doorsOpen = b.stopState === 'STOPPED';
       updateVehicleMechanics(b.rig, b.dyn, {
         velocity: b.v,
         steerInput: b.steerInput,
@@ -598,7 +794,7 @@ export class SimulationEngine {
         rightIndicator: b.rightInd,
         hazards: doorsOpen,
         wheelbase: b.archetype.wheelbase,
-        dt,
+        dt: clampedDt,
         simTime: this.simTime,
       });
       this.syncPassengerMeshes(b.rig, b.load, b.archetype.capacity);
@@ -623,14 +819,14 @@ export class SimulationEngine {
         hazards: p.hazards || doorsOpen,
         nextStopName: nextStop?.stop.name || '',
         wheelbase: p.archetype.wheelbase,
-        dt,
+        dt: clampedDt,
         simTime: this.simTime,
       });
       this.syncPassengerMeshes(p.rig, p.load, p.archetype.capacity);
       SoundEngine.updateEngine(Math.abs(p.v), opts.paused, opts.inCockpit);
 
       if (p.leftInd || p.rightInd || p.hazards) {
-        p.indicatorTimer += dt;
+        p.indicatorTimer += clampedDt;
         if (p.indicatorTimer >= 0.42) {
           p.indicatorTimer = 0;
           SoundEngine.playIndicatorTick();
@@ -642,7 +838,7 @@ export class SimulationEngine {
       this.followedBus = this.aiFleet.find((b) => b.rig.root.visible) || null;
     }
 
-    this.hudTimer -= dt;
+    this.hudTimer -= clampedDt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.1;
       this.emitHudAndMinimap();
@@ -660,18 +856,30 @@ export class SimulationEngine {
   ): void {
     this.simTime += dt;
 
-    for (const active of this.routesList) {
+    for (let rIdx = 0; rIdx < this.routesList.length; rIdx++) {
+      const active = this.routesList[rIdx];
       for (const origin of [1, 0] as const) {
         if (active.pendingDispatch[origin] > 0 && this.simTime >= active.nextDispatchTime[origin]) {
           const leg: 'outbound' | 'inbound' = origin === 1 ? 'outbound' : 'inbound';
           const legTraj = active.trajectory[leg];
-          const pose = sampleCompiledTrajectory(legTraj, 6);
-          const allPos = this.player
-            ? [...this.aiFleet.map((b) => b.rig.root.position), this.player.rig.root.position]
-            : this.aiFleet.map((b) => b.rig.root.position);
-          const clear = allPos.every(
-            (p) => Math.hypot(p.x - pose.x, p.z - pose.z) > 16 || Math.abs(p.y - pose.y) > 3.5
-          );
+          const pose = sampleCompiledTrajectory(legTraj, 6, this._poseScratch);
+
+          let clear = true;
+          for (let i = 0; i < this.aiFleet.length; i++) {
+            const p = this.aiFleet[i].rig.root.position;
+            if (Math.hypot(p.x - pose.x, p.z - pose.z) <= 16 && Math.abs(p.y - pose.y) <= 3.5) {
+              clear = false;
+              break;
+            }
+          }
+          if (clear && this.player) {
+            if (
+              Math.hypot(this.player.x - pose.x, this.player.z - pose.z) <= 16 &&
+              Math.abs(this.player.y - pose.y) <= 3.5
+            ) {
+              clear = false;
+            }
+          }
           if (clear) {
             this.spawnAiBus(active, leg, 6, origin, opts);
             active.pendingDispatch[origin]--;
@@ -681,32 +889,31 @@ export class SimulationEngine {
       }
     }
 
-    for (let i = 0; i < Math.min(this.trafficDensity, this.traffic.length); i++) {
-      this.stepTrafficCar(this.traffic[i], dt);
+    const activeTrafficCount = Math.min(this.trafficDensity, this.traffic.length);
+    for (let i = 0; i < activeTrafficCount; i++) {
+      this.stepTrafficCar(this.traffic[i], dt, activeTrafficCount);
     }
 
-    for (const b of this.aiFleet) {
-      this.stepAiBus(b, dt);
+    for (let i = 0; i < this.aiFleet.length; i++) {
+      this.stepAiBus(this.aiFleet[i], dt, activeTrafficCount);
     }
   }
 
-  private stepTrafficCar(c: TrafficEntity, dt: number): void {
+  private stepTrafficCar(c: TrafficEntity, dt: number, activeTrafficCount: number): void {
     const edge = WORLD_EDGES[c.edgeIndex];
     const spec = ROAD_CLASS_SPECS[edge.roadClass];
     const { curve, length } = getEdgeSpline(edge.id);
-
-    // Ambient cars use inner lanes on 4/6-lane arterials (leaving outer curb transit lane clean for buses)
     const laneOff = spec.medianWidth * 0.5 + spec.laneWidth * 0.5;
 
     let vt = Math.min(c.maxV, spec.speedLimit);
     const distToEnd = c.dir > 0 ? length - c.s : c.s;
     const targetNodeId = c.dir > 0 ? edge.to : edge.from;
-    const targetNode = WORLD_NODES.find((n) => n.id === targetNodeId);
+    const targetNode = NODE_MAP.get(targetNodeId);
 
     if (targetNode && (targetNode.kind === 'signal' || targetNode.kind === 'square')) {
-      const tan = curve.getTangentAt(c.dir > 0 ? 0.96 : 0.04);
-      const tx = tan.x * c.dir;
-      const tz = tan.z * c.dir;
+      curve.getTangentAt(c.dir > 0 ? 0.96 : 0.04, this._trafficTan);
+      const tx = this._trafficTan.x * c.dir;
+      const tz = this._trafficTan.z * c.dir;
       const sig = getSignalState(targetNode.id, tx, tz, this.simTime, this.signalCycleSpeed);
       const stopBuf = targetNode.kind === 'square' ? (targetNode.squareRadius || 28) + 5 : 18;
       if (sig.state === 'stop' || (sig.state === 'slow' && distToEnd > stopBuf + 4)) {
@@ -714,8 +921,7 @@ export class SimulationEngine {
       }
     }
 
-    // Same-lane following distance & nearby vertical-level bus yield
-    for (let j = 0; j < Math.min(this.trafficDensity, this.traffic.length); j++) {
+    for (let j = 0; j < activeTrafficCount; j++) {
       const o = this.traffic[j];
       if (o !== c && o.edgeIndex === c.edgeIndex && o.dir === c.dir) {
         const gap = (o.s - c.s) * c.dir;
@@ -730,15 +936,26 @@ export class SimulationEngine {
 
     if (c.s > length - 8 || c.s < 8) {
       const nodeId = c.s > length - 8 ? edge.to : edge.from;
-      const candidates = WORLD_EDGES.map((e, idx) => ({ e, idx })).filter(
-        ({ e, idx }) => idx !== c.edgeIndex && (e.from === nodeId || e.to === nodeId)
-      );
-      if (candidates.length > 0) {
-        const pick = candidates[Math.floor(Math.random() * candidates.length)];
-        c.edgeIndex = pick.idx;
-        c.dir = pick.e.from === nodeId ? 1 : -1;
-        const nLen = getEdgeSpline(pick.e.id).length;
-        c.s = c.dir > 0 ? 12 : nLen - 12;
+      const adj = NODE_ADJACENCY.get(nodeId);
+      if (adj && adj.length > 0) {
+        let pickIdx = -1;
+        let pickCount = 0;
+        for (let k = 0; k < adj.length; k++) {
+          if (adj[k].edgeIdx !== c.edgeIndex) {
+            pickCount++;
+            if (Math.random() * pickCount < 1) pickIdx = k;
+          }
+        }
+        if (pickIdx !== -1) {
+          const pick = adj[pickIdx];
+          c.edgeIndex = pick.edgeIdx;
+          c.dir = pick.dir;
+          const nLen = getEdgeSpline(WORLD_EDGES[pick.edgeIdx].id).length;
+          c.s = c.dir > 0 ? 12 : nLen - 12;
+        } else {
+          c.dir = (c.dir * -1) as 1 | -1;
+          c.s = THREE.MathUtils.clamp(c.s, 10, length - 10);
+        }
       } else {
         c.dir = (c.dir * -1) as 1 | -1;
         c.s = THREE.MathUtils.clamp(c.s, 10, length - 10);
@@ -747,144 +964,336 @@ export class SimulationEngine {
 
     const curCurve = getEdgeSpline(WORLD_EDGES[c.edgeIndex].id);
     const u = THREE.MathUtils.clamp(c.s / curCurve.length, 0, 1);
-    const pt = curCurve.curve.getPointAt(u);
-    const tan = curCurve.curve.getTangentAt(u);
-    const lXZ = Math.hypot(tan.x, tan.z) || 1;
-    const tx = (tan.x / lXZ) * c.dir;
-    const tz = (tan.z / lXZ) * c.dir;
+    curCurve.curve.getPointAt(u, this._trafficPt);
+    curCurve.curve.getTangentAt(u, this._trafficTan);
+    const lXZ = Math.hypot(this._trafficTan.x, this._trafficTan.z) || 1;
+    const tx = (this._trafficTan.x / lXZ) * c.dir;
+    const tz = (this._trafficTan.z / lXZ) * c.dir;
     const rx = -tz;
     const rz = tx;
 
-    const wx = pt.x + rx * laneOff;
-    const wz = pt.z + rz * laneOff;
-    const wy = pt.y;
-
-    c.rig.root.position.set(wx, wy, wz);
+    c.rig.root.position.set(this._trafficPt.x + rx * laneOff, this._trafficPt.y, this._trafficPt.z + rz * laneOff);
     c.rig.root.rotation.y = Math.atan2(-tx, -tz);
     c.wheelSpin -= (c.v * dt) / 0.36;
-    c.rig.wheels.forEach((w) => (w.rotation.x = c.wheelSpin));
+    for (let w = 0; w < c.rig.wheels.length; w++) {
+      c.rig.wheels[w].rotation.x = c.wheelSpin;
+    }
     c.rig.brakeMat.emissiveIntensity = vt < c.v - 0.5 || c.v < 0.3 ? 2.2 : 0.15;
     c.rig.headlightMat.emissiveIntensity = this.timeOfDay > 0 ? 2.4 : 0.35;
   }
 
-  private stepAiBus(b: AiBusEntity, dt: number): void {
+  private computeForwardCollisionLimit(
+    b: AiBusEntity,
+    bx: number,
+    by: number,
+    bz: number,
+    fdx: number,
+    fdz: number,
+    vt: number,
+    activeTrafficCount: number
+  ): number {
+    let minVt = vt;
+
+    for (let i = 0; i < this.aiFleet.length; i++) {
+      const o = this.aiFleet[i];
+      if (o === b || !o.rig.root.visible) continue;
+      if (Math.abs(o.worldY - by) >= 3.5) continue;
+      const rx = o.worldX - bx;
+      const rz = o.worldZ - bz;
+      const along = rx * fdx + rz * fdz;
+      const lat = Math.abs(rx * fdz - rz * fdx);
+      if (along > 0 && along < 28 && lat < 3.4) {
+        const odx = -Math.sin(o.worldYaw);
+        const odz = -Math.cos(o.worldYaw);
+        if (fdx * odx + fdz * odz > -0.25) {
+          const minGap = b.archetype.length * 0.5 + o.archetype.length * 0.5 + 3.8;
+          minVt = Math.min(minVt, Math.max(0, along - minGap) * 0.85);
+        }
+      }
+    }
+
+    for (let i = 0; i < activeTrafficCount; i++) {
+      const t = this.traffic[i];
+      const pos = t.rig.root.position;
+      if (Math.abs(pos.y - by) >= 3.5) continue;
+      const rx = pos.x - bx;
+      const rz = pos.z - bz;
+      const along = rx * fdx + rz * fdz;
+      const lat = Math.abs(rx * fdz - rz * fdx);
+      if (along > 0 && along < 26 && lat < 3.2) {
+        const odx = -Math.sin(t.rig.root.rotation.y);
+        const odz = -Math.cos(t.rig.root.rotation.y);
+        if (fdx * odx + fdz * odz > -0.25) {
+          const minGap = b.archetype.length * 0.5 + t.rig.length * 0.5 + 3.5;
+          minVt = Math.min(minVt, Math.max(0, along - minGap) * 0.85);
+        }
+      }
+    }
+
+    if (this.player && Math.abs(this.player.y - by) < 3.5) {
+      const p = this.player;
+      const rx = p.x - bx;
+      const rz = p.z - bz;
+      const along = rx * fdx + rz * fdz;
+      const lat = Math.abs(rx * fdz - rz * fdx);
+      if (along > 0 && along < 28 && lat < 3.4) {
+        const odx = -Math.sin(p.rotY);
+        const odz = -Math.cos(p.rotY);
+        if (fdx * odx + fdz * odz > -0.25) {
+          const minGap = b.archetype.length * 0.5 + p.archetype.length * 0.5 + 3.8;
+          minVt = Math.min(minVt, Math.max(0, along - minGap) * 0.85);
+        }
+      }
+    }
+
+    return minVt;
+  }
+
+  private stepAiBus(b: AiBusEntity, dt: number, activeTrafficCount: number): void {
     const legTraj = b.route.trajectory[b.leg];
     const stops = legTraj.stopArcPositions;
     if (stops.length === 0) return;
 
     const targetStop = stops[b.nextStopIdx];
-    const pose = sampleCompiledTrajectory(legTraj, b.s);
     const isTerminalEnd = b.nextStopIdx >= stops.length - 1;
 
-    // Stage 4: Docked inside Recessed Bus Bay / Terminal -> Kneel + Doors Open + Board
-    if (b.bayStep === 3) {
+    // ------------------------------------------------------------------------
+    // STATE: STOPPED (Halted cleanly inside stop bay / terminal)
+    // ------------------------------------------------------------------------
+    if (b.stopState === 'STOPPED') {
       b.v = 0;
       b.braking = true;
       b.leftInd = false;
       b.rightInd = false;
+      b.steerInput *= Math.max(0, 1 - dt * 8);
       b.haltTimer -= dt;
+
       if (b.haltTimer <= 0) {
-        // Stage 5: Close doors, blink left indicator, prepare safe merge out
-        b.bayStep = 4;
-        b.leftInd = true;
-        b.mergeWaitTimer = 0;
         if (isTerminalEnd) {
+          // Flip leg cleanly and clear completed stop ledger
+          this.releaseStopQueue(b);
+          b.activeStopTarget = null;
+          b.completedStopIndices.clear();
           b.leg = b.leg === 'outbound' ? 'inbound' : 'outbound';
-          b.s = 0;
+          b.s = 2;
           const nextTraj = b.route.trajectory[b.leg];
           b.nextStopIdx = Math.min(1, nextTraj.stopArcPositions.length - 1);
+          b.stopState = 'CRUISING';
+
+          const pose = sampleCompiledTrajectory(nextTraj, b.s, this._poseScratch);
+          b.worldX = pose.x;
+          b.worldY = pose.y;
+          b.worldZ = pose.z;
+          b.worldYaw = Math.atan2(-pose.dx, -pose.dz);
+          this.syncAiBusTransform(b, true, dt);
+
           const destCode = b.leg === 'outbound' ? b.route.def.toTerminalId : b.route.def.fromTerminalId;
           const destTex = getDestinationTexture(`${b.route.def.id} > ${destCode}`.toUpperCase());
-          b.rig.destinationBoards.forEach((board) => {
-            (board.material as THREE.MeshBasicMaterial).map = destTex;
-            (board.material as THREE.MeshBasicMaterial).needsUpdate = true;
-          });
+          for (let k = 0; k < b.rig.destinationBoards.length; k++) {
+            const mat = b.rig.destinationBoards[k].material as THREE.MeshBasicMaterial;
+            mat.map = destTex;
+            mat.needsUpdate = true;
+          }
         } else {
+          // IMMEDIATELY mark completed and advance index BEFORE merging out (cannot re-trigger!)
+          b.completedStopIndices.add(b.nextStopIdx);
           b.nextStopIdx = Math.min(stops.length - 1, b.nextStopIdx + 1);
+          const st = b.activeStopTarget || targetStop;
+          b.s = Math.max(b.s, st.mainRoadS);
+          b.activeStopTarget = st;
+          b.stopState = 'MERGING_OUT';
+          b.mergeWaitTimer = 0;
+          b.leftInd = true;
+          b.rightInd = false;
         }
       }
       return;
     }
 
-    let vt = b.route.def.speed;
-    const targetS = targetStop.sForward;
-    const distToStop = targetS - b.s;
+    // ------------------------------------------------------------------------
+    // STATE: PULLING_IN (Smooth cubic Hermite pull-off from main lane to stop box)
+    // ------------------------------------------------------------------------
+    if (b.stopState === 'PULLING_IN' && b.activeStopTarget) {
+      const st = b.activeStopTarget;
+      const alongRemain = Math.max(0, st.mainRoadS - b.s);
+      let vt = Math.min(b.route.def.speed * 0.55, Math.max(1.8, alongRemain * 0.72));
+      vt = this.computeForwardCollisionLimit(b, b.worldX, b.worldY, b.worldZ, st.tx, st.tz, vt, activeTrafficCount);
 
-    // Check Multi-Bus Stop Queueing across ALL routes sharing this bay/terminal
-    let bayQueueSlotsAhead = 0;
-    if (distToStop > 0 && distToStop < 55) {
-      for (const other of this.aiFleet) {
-        if (other === b || !other.rig.root.visible) continue;
-        if (Math.abs(other.rig.root.position.y - targetStop.y) > 2.5) continue;
-        const dOther = Math.hypot(
-          other.rig.root.position.x - targetStop.x,
-          other.rig.root.position.z - targetStop.z
-        );
-        const oFx = -Math.sin(other.rig.root.rotation.y);
-        const oFz = -Math.cos(other.rig.root.rotation.y);
-        const sameDir = oFx * pose.dx + oFz * pose.dz > 0.45;
-        const isOccupyingOrAhead =
-          other.bayStep === 3
-            ? dOther < 12.5
-            : (other.bayStep === 1 || other.bayStep === 2) &&
-              sameDir &&
-              dOther < distToStop - 2;
-        if (isOccupyingOrAhead) bayQueueSlotsAhead++;
-      }
-      if (this.player && this.player.haltTimer > 0) {
-        const dP = Math.hypot(this.player.x - targetStop.x, this.player.z - targetStop.z);
-        if (dP < 12.5 && Math.abs(this.player.y - targetStop.y) < 2.5) bayQueueSlotsAhead++;
-      }
-    }
-
-    const effectiveStopS =
-      bayQueueSlotsAhead > 0
-        ? targetS - bayQueueSlotsAhead * (b.archetype.length + 3.5)
-        : targetS;
-    const distToEffectiveStop = effectiveStopS - b.s;
-
-    // 5-Stage Recessed Bus-Bay State Machine
-    if (distToStop > 0 && distToStop < 45) {
-      b.bayStep = distToStop < 20 ? 2 : 1; // 1: Approach+Blink Right, 2: Diverge/Queue
+      b.v += Math.max(-12 * dt, Math.min(b.archetype.accel * dt, vt - b.v));
+      b.braking = vt < b.v - 0.35 || b.v < 0.25;
+      b.s = Math.min(st.mainRoadS, b.s + b.v * dt);
       b.rightInd = true;
       b.leftInd = false;
-      vt = Math.min(vt, Math.max(0, distToEffectiveStop * 0.52));
-    } else if (b.bayStep === 4) {
-      // Stage 5: Safe Merge out of bay (yield to approaching same-level transit-lane vehicles, max 4.5s)
+
+      const span = Math.max(8, st.mainRoadS - st.entryS);
+      const alpha = Math.max(0, Math.min(1, (b.s - st.entryS) / span));
+      const h = alpha * alpha * (3 - 2 * alpha);
+
+      const mainPose = sampleCompiledTrajectory(legTraj, b.s, this._poseScratch);
+      const rem = Math.max(0, st.mainRoadS - b.s);
+      const dockPathX = st.x - st.tx * rem;
+      const dockPathZ = st.z - st.tz * rem;
+
+      const nextX = THREE.MathUtils.lerp(mainPose.x, dockPathX, h);
+      const nextY = THREE.MathUtils.lerp(mainPose.y, st.y, h);
+      const nextZ = THREE.MathUtils.lerp(mainPose.z, dockPathZ, h);
+
+      const dxBlend = THREE.MathUtils.lerp(mainPose.dx, st.tx, h);
+      const dzBlend = THREE.MathUtils.lerp(mainPose.dz, st.tz, h);
+      const nextYaw = Math.atan2(-dxBlend, -dzBlend);
+
+      let yawDiff = nextYaw - b.worldYaw;
+      yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
+      b.steerInput = THREE.MathUtils.clamp(yawDiff * 1.4, -1, 1);
+
+      b.worldX = nextX;
+      b.worldY = nextY;
+      b.worldZ = nextZ;
+      b.worldYaw = nextYaw;
+
+      if (rem <= 0.65 || Math.hypot(st.x - b.worldX, st.z - b.worldZ) <= 1.0) {
+        b.s = st.mainRoadS;
+        b.worldX = st.x;
+        b.worldY = st.y;
+        b.worldZ = st.z;
+        b.worldYaw = st.yaw;
+        b.v = 0;
+        b.braking = true;
+        b.rightInd = false;
+        b.leftInd = false;
+        b.stopState = 'STOPPED';
+        b.haltTimer = Math.max(0.5, b.route.def.haltDuration);
+        const alight = Math.floor(b.load * Math.random() * 0.6);
+        const board = 2 + Math.floor(Math.random() * 14);
+        b.load = Math.max(0, Math.min(b.archetype.capacity, b.load - alight + board));
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------------
+    // STATE: MERGING_OUT (Smooth cubic Hermite merge from stop box back to main lane)
+    // ------------------------------------------------------------------------
+    if (b.stopState === 'MERGING_OUT' && b.activeStopTarget) {
+      const st = b.activeStopTarget;
+      let vt = b.route.def.speed * 0.72;
       b.leftInd = true;
       b.rightInd = false;
       b.mergeWaitTimer += dt;
-      if (b.mergeWaitTimer < 4.5) {
-        const bx = b.rig.root.position.x;
-        const by = b.rig.root.position.y;
-        const bz = b.rig.root.position.z;
-        for (const other of this.aiFleet) {
-          if (other === b || Math.abs(other.rig.root.position.y - by) >= 3.5) continue;
-          const rx = other.rig.root.position.x - bx;
-          const rz = other.rig.root.position.z - bz;
-          const along = rx * pose.dx + rz * pose.dz;
-          const lat = Math.abs(rx * pose.dz - rz * pose.dx);
-          if (along > -18 && along < 8 && lat < 4.5 && other.v > 2) {
-            vt = Math.min(vt, 1.0);
+
+      // Brief yield to fast same-level approaching buses just alongside
+      if (b.mergeWaitTimer < 3.0) {
+        for (let i = 0; i < this.aiFleet.length; i++) {
+          const other = this.aiFleet[i];
+          if (other === b || !other.rig.root.visible) continue;
+          if (Math.abs(other.worldY - b.worldY) >= 3.5) continue;
+          const rx = other.worldX - b.worldX;
+          const rz = other.worldZ - b.worldZ;
+          const along = rx * st.tx + rz * st.tz;
+          const lat = Math.abs(rx * st.tz - rz * st.tx);
+          if (along > -16 && along < 8 && lat < 4.2 && other.v > 2.0) {
+            vt = Math.min(vt, 0.8);
+            break;
           }
         }
       }
-      if (!pose.inBusBay) {
-        b.bayStep = 0;
+
+      vt = this.computeForwardCollisionLimit(b, b.worldX, b.worldY, b.worldZ, st.tx, st.tz, vt, activeTrafficCount);
+
+      b.v += Math.max(-12 * dt, Math.min(b.archetype.accel * dt, vt - b.v));
+      b.braking = vt < b.v - 0.35 || b.v < 0.25;
+      b.s += b.v * dt;
+
+      const span = Math.max(8, st.exitS - st.mainRoadS);
+      const alpha = Math.max(0, Math.min(1, (b.s - st.mainRoadS) / span));
+      const h = alpha * alpha * (3 - 2 * alpha);
+
+      const mainPose = sampleCompiledTrajectory(legTraj, b.s, this._poseScratch);
+      const departAlong = Math.max(0, b.s - st.mainRoadS);
+      const dockOutX = st.x + st.tx * departAlong;
+      const dockOutZ = st.z + st.tz * departAlong;
+
+      b.worldX = THREE.MathUtils.lerp(dockOutX, mainPose.x, h);
+      b.worldY = THREE.MathUtils.lerp(st.y, mainPose.y, h);
+      b.worldZ = THREE.MathUtils.lerp(dockOutZ, mainPose.z, h);
+
+      const dxBlend = THREE.MathUtils.lerp(st.tx, mainPose.dx, h);
+      const dzBlend = THREE.MathUtils.lerp(st.tz, mainPose.dz, h);
+      b.worldYaw = Math.atan2(-dxBlend, -dzBlend);
+      b.steerInput = THREE.MathUtils.clamp((mainPose.dx * dzBlend - mainPose.dz * dxBlend) * 1.2, -1, 1);
+
+      if (b.s >= st.exitS) {
+        b.s = Math.max(b.s, st.exitS);
+        this.releaseStopQueue(b);
+        b.activeStopTarget = null;
+        b.stopState = 'CRUISING';
         b.leftInd = false;
       }
-    } else {
-      b.bayStep = 0;
-      b.leftInd = pose.curvature > 0.3;
-      b.rightInd = pose.curvature < -0.3;
+      return;
+    }
+
+    // ------------------------------------------------------------------------
+    // STATE: CRUISING (Clean main-road navigation + stop queue reservation)
+    // ------------------------------------------------------------------------
+    const pose = sampleCompiledTrajectory(legTraj, b.s, this._poseScratch);
+    let vt = b.route.def.speed;
+
+    b.leftInd = pose.curvature > 0.3;
+    b.rightInd = pose.curvature < -0.3;
+
+    if (!b.completedStopIndices.has(b.nextStopIdx)) {
+      if (isTerminalEnd) {
+        const distToTerm = targetStop.mainRoadS - b.s;
+        if (distToTerm <= 34) {
+          vt = Math.min(vt, Math.max(0, distToTerm * 0.55));
+        }
+        if (distToTerm <= 1.5 && (b.v < 4.5 || distToTerm <= 0.4)) {
+          b.s = targetStop.mainRoadS;
+          b.v = 0;
+          b.braking = true;
+          b.stopState = 'STOPPED';
+          b.haltTimer = Math.max(0.5, b.route.def.turnaroundWait);
+          b.load = 2 + Math.floor(Math.random() * 14);
+          return;
+        }
+      } else if (b.s >= targetStop.entryS - 26 && b.s <= targetStop.mainRoadS + 4) {
+        // Reserve FIFO stop slot (so Bus #2+ wait cleanly upstream and NEVER loop!)
+        const qKey = this.getStopQueueKey(b, targetStop);
+        const qPos = this.enqueueStop(qKey, b.id);
+
+        if (qPos === 0 && b.s >= targetStop.entryS) {
+          b.activeStopTarget = targetStop;
+          b.activeQueueKey = qKey;
+          b.stopState = 'PULLING_IN';
+          b.rightInd = true;
+          b.leftInd = false;
+          return;
+        }
+
+        if (qPos > 0) {
+          const waitS = targetStop.entryS - (qPos - 1) * (b.archetype.length + 3.5) - 2.0;
+          const distToWait = waitS - b.s;
+          vt = Math.min(vt, Math.max(0, distToWait * 0.65));
+          b.rightInd = true;
+        } else {
+          // Approaching entryS smoothly
+          vt = Math.min(vt, Math.max(5.5, b.route.def.speed * 0.72));
+          b.rightInd = true;
+        }
+      } else if (b.s > targetStop.exitS + 8) {
+        // Monotonicity safety guard: passed without docking (e.g., spawned past entry)
+        b.completedStopIndices.add(b.nextStopIdx);
+        b.nextStopIdx = Math.min(stops.length - 1, b.nextStopIdx + 1);
+      }
+    } else if (b.nextStopIdx < stops.length - 1) {
+      b.nextStopIdx++;
     }
 
     // Signalized Junction & Grand Square Obedience
-    for (const node of WORLD_NODES) {
-      if (node.kind !== 'signal' && node.kind !== 'square') continue;
-      if (Math.abs(node.y - b.rig.root.position.y) > 3.5) continue;
-      const dx = node.x - b.rig.root.position.x;
-      const dz = node.z - b.rig.root.position.z;
+    for (let i = 0; i < SIGNAL_NODES.length; i++) {
+      const node = SIGNAL_NODES[i];
+      if (Math.abs(node.y - pose.y) > 3.5) continue;
+      const dx = node.x - pose.x;
+      const dz = node.z - pose.z;
       const along = dx * pose.dx + dz * pose.dz;
       const lat = Math.abs(dx * pose.dz - dz * pose.dx);
       const buf = node.kind === 'square' ? (node.squareRadius || 28) + 6 : 18;
@@ -896,57 +1305,9 @@ export class SimulationEngine {
       }
     }
 
-    // Unified 3D Anti-Collision (Longitudinal + Lateral + Vertical ΔY for flyovers + Same-Way Merge Yield)
-    const obstacles: { x: number; y: number; z: number; dx: number; dz: number; len: number }[] = [
-      ...this.aiFleet
-        .filter((o) => o !== b && o.rig.root.visible)
-        .map((o) => ({
-          x: o.rig.root.position.x,
-          y: o.rig.root.position.y,
-          z: o.rig.root.position.z,
-          dx: -Math.sin(o.rig.root.rotation.y),
-          dz: -Math.cos(o.rig.root.rotation.y),
-          len: o.archetype.length,
-        })),
-      ...this.traffic
-        .slice(0, this.trafficDensity)
-        .map((t) => ({
-          x: t.rig.root.position.x,
-          y: t.rig.root.position.y,
-          z: t.rig.root.position.z,
-          dx: -Math.sin(t.rig.root.rotation.y),
-          dz: -Math.cos(t.rig.root.rotation.y),
-          len: t.rig.length,
-        })),
-    ];
-    if (this.player) {
-      obstacles.push({
-        x: this.player.x,
-        y: this.player.y,
-        z: this.player.z,
-        dx: -Math.sin(this.player.rotY),
-        dz: -Math.cos(this.player.rotY),
-        len: this.player.archetype.length,
-      });
-    }
+    vt = this.computeForwardCollisionLimit(b, pose.x, pose.y, pose.z, pose.dx, pose.dz, vt, activeTrafficCount);
 
-    const by = b.rig.root.position.y;
-    for (const o of obstacles) {
-      if (Math.abs(o.y - by) >= 3.5) continue;
-      const rx = o.x - b.rig.root.position.x;
-      const rz = o.z - b.rig.root.position.z;
-      const along = rx * pose.dx + rz * pose.dz;
-      const lat = Math.abs(rx * pose.dz - rz * pose.dx);
-      const headingDot = pose.dx * o.dx + pose.dz * o.dz;
-      // Only follow/yield to vehicles in front moving roughly same/crossing direction (never opposing lane!)
-      if (along > 0 && along < 28 && lat < 3.4 && headingDot > -0.25) {
-        const minGap = b.archetype.length * 0.5 + o.len * 0.5 + 3.8;
-        vt = Math.min(vt, Math.max(0, along - minGap) * 0.85);
-      }
-    }
-
-    // Deadlock breaker if temporarily wedged at busy junction/bay queue
-    if (vt < 0.4 && b.v < 0.3 && bayQueueSlotsAhead === 0) {
+    if (vt < 0.4 && b.v < 0.3 && b.activeQueueKey === null) {
       b.stuckTimer += dt;
       if (b.stuckTimer > 6.5) {
         vt = Math.max(vt, 3.2);
@@ -957,23 +1318,23 @@ export class SimulationEngine {
 
     b.v += Math.max(-12 * dt, Math.min(b.archetype.accel * dt, vt - b.v));
     b.braking = vt < b.v - 0.35 || b.v < 0.25;
-    b.s += b.v * dt;
+    b.s = Math.min(legTraj.totalLength, b.s + b.v * dt);
 
-    // Dock only when lead slot (bayQueueSlotsAhead === 0) is reached
-    if (bayQueueSlotsAhead === 0 && Math.abs(targetS - b.s) < 3.2 && b.v < 4.2) {
-      b.v = 0;
-      b.bayStep = 3; // Stage 4: Docked + Kneel + Doors Open
-      b.haltTimer = Math.max(0.5, isTerminalEnd ? b.route.def.turnaroundWait : b.route.def.haltDuration);
-      const alight = isTerminalEnd ? b.load : Math.floor(b.load * Math.random() * 0.6);
-      const board = 2 + Math.floor(Math.random() * 14);
-      b.load = Math.max(0, Math.min(b.archetype.capacity, b.load - alight + board));
-    } else if (b.s - targetS > 8) {
-      b.nextStopIdx = Math.min(stops.length - 1, b.nextStopIdx + 1);
-    }
+    const newPose = sampleCompiledTrajectory(legTraj, b.s, this._sampleScratch);
+    const nextYaw = Math.atan2(-newPose.dx, -newPose.dz);
+    let yawDiff = nextYaw - b.worldYaw;
+    yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
+
+    b.worldX = newPose.x;
+    b.worldY = newPose.y;
+    b.worldZ = newPose.z;
+    b.worldYaw = nextYaw;
+    b.steerInput = THREE.MathUtils.clamp(newPose.curvature * 1.1 + yawDiff * 1.1, -1, 1);
   }
 
   private isOnDriveableSurface(x: number, z: number, currentY?: number): boolean {
-    for (const n of WORLD_NODES) {
+    for (let i = 0; i < WORLD_NODES.length; i++) {
+      const n = WORLD_NODES[i];
       if (currentY !== undefined && Math.abs(n.y - currentY) > 3.5) continue;
       const r =
         n.kind === 'square'
@@ -993,18 +1354,21 @@ export class SimulationEngine {
     }
 
     if (currentY === undefined || Math.abs(currentY) < 3.5) {
-      for (const t of TERMINALS) {
+      for (let i = 0; i < TERMINALS.length; i++) {
+        const t = TERMINALS[i];
         if (Math.hypot(x - t.x, z - t.z) < 42) return true;
       }
     }
 
-    for (const edge of WORLD_EDGES) {
-      const spec = ROAD_CLASS_SPECS[edge.roadClass];
-      const maxLat = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5 + 4.4;
-      const { samples } = getEdgeSpline(edge.id);
+    for (let eIdx = 0; eIdx < WORLD_EDGES.length; eIdx++) {
+      const box = EDGE_AABBS[eIdx];
+      if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ) continue;
+      if (currentY !== undefined && (currentY < box.minY || currentY > box.maxY)) continue;
+
+      const { samples } = getEdgeSpline(WORLD_EDGES[eIdx].id);
       for (let i = 0; i < samples.length; i++) {
         if (currentY !== undefined && Math.abs(samples[i].y - currentY) > 3.5) continue;
-        if (Math.hypot(x - samples[i].x, z - samples[i].z) <= maxLat) return true;
+        if (Math.hypot(x - samples[i].x, z - samples[i].z) <= box.maxLat) return true;
       }
     }
     return false;
@@ -1083,21 +1447,27 @@ export class SimulationEngine {
     const nz = p.z + fz * p.v * dt;
     const halfL = p.archetype.length * 0.5;
 
-    const hitBus = this.aiFleet.some((o) => {
-      if (Math.abs(p.y - o.rig.root.position.y) >= 3.5) return false;
-      const rx = nx - o.rig.root.position.x;
-      const rz = nz - o.rig.root.position.z;
-      const f1 = -Math.sin(o.rig.root.rotation.y);
-      const f2 = -Math.cos(o.rig.root.rotation.y);
-      return (
+    let hitBus = false;
+    for (let i = 0; i < this.aiFleet.length; i++) {
+      const o = this.aiFleet[i];
+      if (Math.abs(p.y - o.worldY) >= 3.5) continue;
+      const rx = nx - o.worldX;
+      const rz = nz - o.worldZ;
+      const f1 = -Math.sin(o.worldYaw);
+      const f2 = -Math.cos(o.worldYaw);
+      if (
         Math.abs(rx * f1 + rz * f2) < o.archetype.length * 0.5 + halfL - 0.5 &&
         Math.abs(rx * f2 - rz * f1) < 2.65
-      );
-    });
+      ) {
+        hitBus = true;
+        break;
+      }
+    }
 
-    const drivable = [0, halfL * 0.8, -halfL * 0.8].every((off) =>
-      this.isOnDriveableSurface(nx + fx * off, nz + fz * off, p.y)
-    );
+    const drivable =
+      this.isOnDriveableSurface(nx, nz, p.y) &&
+      this.isOnDriveableSurface(nx + fx * halfL * 0.8, nz + fz * halfL * 0.8, p.y) &&
+      this.isOnDriveableSurface(nx - fx * halfL * 0.8, nz - fz * halfL * 0.8, p.y);
 
     if (!hitBus && drivable) {
       p.x = nx;
@@ -1126,15 +1496,12 @@ export class SimulationEngine {
       p.servicedIdx = p.nextStopIdx;
       SoundEngine.playAirBrake();
       SoundEngine.playDoorChime();
-      this.callbacks.onToast(
-        `${stop.stop.name}  +${gain}  · halt ${Math.ceil(p.haltTimer)}s`,
-        '#ffd84d'
-      );
+      this.callbacks.onToast(`${stop.stop.name}  +${gain}  · halt ${Math.ceil(p.haltTimer)}s`, '#ffd84d');
     }
 
     let insideSignalId = '';
-    for (const node of WORLD_NODES) {
-      if (node.kind !== 'signal' && node.kind !== 'square') continue;
+    for (let i = 0; i < SIGNAL_NODES.length; i++) {
+      const node = SIGNAL_NODES[i];
       if (Math.abs(node.y - p.y) > 3.5) continue;
       const r = node.kind === 'square' ? (node.squareRadius || 28) * 0.85 : 13;
       if (Math.hypot(p.x - node.x, p.z - node.z) < r) {
@@ -1186,8 +1553,8 @@ export class SimulationEngine {
       let signalName = '';
       let bestDist = 110;
 
-      for (const node of WORLD_NODES) {
-        if (node.kind !== 'signal' && node.kind !== 'square') continue;
+      for (let i = 0; i < SIGNAL_NODES.length; i++) {
+        const node = SIGNAL_NODES[i];
         if (Math.abs(node.y - activeBus.rig.root.position.y) > 3.5) continue;
         const dx = node.x - bx;
         const dz = node.z - bz;
@@ -1206,7 +1573,12 @@ export class SimulationEngine {
       const distToNext = nextStop ? Math.round(Math.hypot(bx - nextStop.x, bz - nextStop.z)) : 0;
       const p = isPlayer ? (activeBus as PlayerBusEntity) : null;
       const ai = !isPlayer ? (activeBus as AiBusEntity) : null;
-      const bayLabels = ['Cruising', 'Approaching Bay', 'Diverging / Queueing', 'Docked · Boarding', 'Merging Out'];
+      const bayLabels: Record<StopState, string> = {
+        CRUISING: 'Cruising',
+        PULLING_IN: 'Pulling Into Stop',
+        STOPPED: 'Docked · Boarding',
+        MERGING_OUT: 'Merging Out',
+      };
 
       const upcomingStops = stops
         .slice(activeBus.nextStopIdx + 1, activeBus.nextStopIdx + 3)
@@ -1222,7 +1594,7 @@ export class SimulationEngine {
         handbrake: p ? p.handbrake : false,
         leftIndicator: p ? p.leftInd : Boolean(ai?.leftInd),
         rightIndicator: p ? p.rightInd : Boolean(ai?.rightInd),
-        hazards: p ? p.hazards : ai?.bayStep === 3,
+        hazards: p ? p.hazards : ai?.stopState === 'STOPPED',
         passengers: activeBus.load,
         capacity: activeBus.archetype.capacity,
         score: this.score,
@@ -1233,9 +1605,17 @@ export class SimulationEngine {
         upcomingStops,
         routeDirection: firstStopName && lastStopName ? `${firstStopName} → ${lastStopName}` : '',
         haltRemaining: p ? Math.max(0, Math.ceil(p.haltTimer)) : Math.max(0, Math.ceil(ai?.haltTimer || 0)),
-        isHalted: p ? p.haltTimer > 0.05 : ai?.bayStep === 3,
-        inBusBay: Boolean(nextStop?.isBay && distToNext < 24),
-        bayStepLabel: ai ? bayLabels[ai.bayStep] : p && p.haltTimer > 0 ? 'Docked · Boarding' : 'Manual Drive',
+        isHalted: p ? p.haltTimer > 0.05 : ai?.stopState === 'STOPPED',
+        inBusBay: Boolean(
+          ai
+            ? ai.stopState === 'PULLING_IN' || ai.stopState === 'STOPPED' || ai.stopState === 'MERGING_OUT'
+            : nextStop?.isBay && distToNext < 24
+        ),
+        bayStepLabel: ai
+          ? bayLabels[ai.stopState]
+          : p && p.haltTimer > 0
+          ? 'Docked · Boarding'
+          : 'Manual Drive',
         routeLabel: activeBus.route.def.id,
         routeCategory: activeBus.route.def.category,
         signalState,
@@ -1243,24 +1623,28 @@ export class SimulationEngine {
         signalCountdown,
         signalName,
         activeBusLabel: activeBus.route.def.id,
-        doorsOpen: p ? p.haltTimer > 0 || (p.manualDoors && Math.abs(p.v) < 0.5) : ai?.bayStep === 3,
-        kneeling: p ? p.haltTimer > 0 || (p.manualDoors && Math.abs(p.v) < 0.5) : ai?.bayStep === 3,
+        doorsOpen: p ? p.haltTimer > 0 || (p.manualDoors && Math.abs(p.v) < 0.5) : ai?.stopState === 'STOPPED',
+        kneeling: p ? p.haltTimer > 0 || (p.manualDoors && Math.abs(p.v) < 0.5) : ai?.stopState === 'STOPPED',
         lightsOn: p ? p.manualLights || this.timeOfDay > 0 : this.timeOfDay > 0,
       });
     } else {
       this.callbacks.onTelemetry({ simClock: `${hh}:${mm}`, simSeconds: this.simTime });
     }
 
-    const mmBuses: MinimapBus[] = this.aiFleet.map((b) => ({
-      x: b.rig.root.position.x,
-      z: b.rig.root.position.z,
-      rotY: b.rig.root.rotation.y,
-      color: b.route.def.color,
-      category: b.route.def.category,
-      isPlayer: false,
-      isFollowed: b === this.followedBus,
-      visible: b.rig.root.visible,
-    }));
+    const mmBuses: MinimapBus[] = new Array(this.aiFleet.length);
+    for (let i = 0; i < this.aiFleet.length; i++) {
+      const b = this.aiFleet[i];
+      mmBuses[i] = {
+        x: b.rig.root.position.x,
+        z: b.rig.root.position.z,
+        rotY: b.rig.root.rotation.y,
+        color: b.route.def.color,
+        category: b.route.def.category,
+        isPlayer: false,
+        isFollowed: b === this.followedBus,
+        visible: b.rig.root.visible,
+      };
+    }
     if (this.player) {
       mmBuses.push({
         x: this.player.x,
@@ -1278,9 +1662,12 @@ export class SimulationEngine {
 
   public dispose(): void {
     disposeObjectTree(this.rootGroup);
-    while (this.rootGroup.children.length > 0) {
+    let guard = 0;
+    while (this.rootGroup.children.length > 0 && guard < 5000) {
+      guard++;
       this.rootGroup.remove(this.rootGroup.children[0]);
     }
+    this.stopQueues.clear();
     this.routesList = [];
     this.aiFleet = [];
     this.player = null;

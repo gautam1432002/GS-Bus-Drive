@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { ROAD_CLASS_SPECS } from '../../store/constants';
 import { BusBayDef, RouteDef, RouteStopRef } from '../../types/game';
 import { BUS_BAYS, BUS_BAY_MAP, findOppositeDirectionalBay } from '../world/BusBayBuilder';
-import { TERMINAL_BY_NODE } from '../world/TerminalBuilder';
 import { NODE_MAP, findEdgeBetween, getEdgeSpline } from '../world/WorldGraph';
 
 export interface RouteWaypoint {
@@ -13,20 +12,20 @@ export interface RouteWaypoint {
   tz: number;
   s: number; // cumulative arc length (m)
   nodeId?: string;
-  bayId?: string;
-  terminalId?: string;
-  stopName?: string;
-  inBusBay?: boolean;
-  isTerminalApron?: boolean;
 }
 
 export interface DirectedStopTarget {
+  stopIndex: number;
   stop: RouteStopRef;
-  sForward: number;
+  mainRoadS: number;
+  entryS: number;
+  exitS: number;
   x: number;
   y: number;
   z: number;
   yaw: number;
+  tx: number;
+  tz: number;
   isBay: boolean;
   isTerminal: boolean;
   bayDef?: BusBayDef;
@@ -43,80 +42,97 @@ export interface CompiledRouteTrajectory {
   inbound: DirectedLanePath;
 }
 
-function buildTerminalLoopPoints(
-  termId: string,
-  nodeY: number,
-  category: 'city' | 'intercity',
-  routeHash: number,
-  phase: 'entry' | 'exit'
-): { x: number; y: number; z: number; terminalId?: string; stopName?: string; isTerminalApron?: boolean }[] {
-  const term = TERMINAL_BY_NODE.get(`term_${termId}`) || TERMINAL_BY_NODE.get(termId);
-  if (!term) return [];
-
-  const cosY = Math.cos(term.yaw);
-  const sinY = Math.sin(term.yaw);
-  const toWorld = (lx: number, lz: number): [number, number] => [
-    term.x + lx * cosY + lz * sinY,
-    term.z - lx * sinY + lz * cosY,
-  ];
-
-  // Select assigned City (C1-C3) or Intercity (I1-I2) drive-through bay
-  const matchingBays = term.bayPoses.filter((b) => b.category === category);
-  const bay = matchingBays[routeHash % Math.max(1, matchingBays.length)] || term.bayPoses[0];
-  const bayLz = category === 'city' ? -0.3 : 11.4;
-  // Recover bay local X
-  const dx = bay.x - term.x;
-  const dz = bay.z - term.z;
-  const bayLx = dx * cosY - dz * sinY;
-
-  const pts: THREE.Vector3[] =
-    phase === 'entry'
-      ? [
-          [7, 48],
-          [16, 36],
-          [26, 22],
-          [26, bayLz + 4],
-          [18, bayLz],
-          [bayLx, bayLz],
-        ].map(([lx, lz]) => {
-          const [wx, wz] = toWorld(lx, lz);
-          return new THREE.Vector3(wx, nodeY, wz);
-        })
-      : [
-          [bayLx, bayLz],
-          [-20, bayLz],
-          [-26, bayLz + 6],
-          [-25, 22],
-          [-14, 36],
-          [-7, 48],
-        ].map(([lx, lz]) => {
-          const [wx, wz] = toWorld(lx, lz);
-          return new THREE.Vector3(wx, nodeY, wz);
-        });
-
-  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.4);
-  const steps = 16;
-  const out: { x: number; y: number; z: number; terminalId?: string; stopName?: string; isTerminalApron?: boolean }[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const p = curve.getPointAt(i / steps);
-    const isDockEnd = (phase === 'entry' && i === steps) || (phase === 'exit' && i === 0);
-    out.push({
-      x: p.x,
-      y: p.y,
-      z: p.z,
-      isTerminalApron: true,
-      terminalId: isDockEnd ? term.id : undefined,
-      stopName: isDockEnd ? term.name : undefined,
-    });
-  }
-  return out;
+export interface TrajectorySample {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  curvature: number;
 }
 
+const ROUTE_TRAJECTORY_CACHE = new Map<string, CompiledRouteTrajectory>();
+
+export function clearRouteTrajectoryCache(): void {
+  ROUTE_TRAJECTORY_CACHE.clear();
+}
+
+function getRouteCacheKey(route: RouteDef): string {
+  const stopSig = route.stops.map((s) => `${s.kind}:${s.id}:${s.nodeId}`).join('|');
+  return `${route.id}::${route.category}::${route.fromTerminalId}->${route.toTerminalId}::${route.nodePath.join(',')}::${stopSig}`;
+}
+
+/**
+ * Projects a world point (px, pz) forward along `waypoints` starting at `minS`,
+ * preferring segments aligned with the bay's/stop's direction when provided.
+ */
+function projectStopOntoWaypoints(
+  waypoints: RouteWaypoint[],
+  px: number,
+  pz: number,
+  minS: number,
+  preferredTx?: number,
+  preferredTz?: number
+): { s: number; tx: number; tz: number; y: number } | null {
+  if (waypoints.length < 2) return null;
+
+  let bestScore = Infinity;
+  let bestS = minS;
+  let bestTx = waypoints[0].tx;
+  let bestTz = waypoints[0].tz;
+  let bestY = waypoints[0].y;
+
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
+    if (b.s < minS) continue;
+
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const abLenSq = abx * abx + abz * abz;
+    if (abLenSq < 1e-4) continue;
+
+    const apx = px - a.x;
+    const apz = pz - a.z;
+    const t = Math.max(0, Math.min(1, (apx * abx + apz * abz) / abLenSq));
+    const projS = a.s + t * (b.s - a.s);
+    if (projS < minS) continue;
+
+    const cx = a.x + abx * t;
+    const cz = a.z + abz * t;
+    const distSq = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+
+    const segLen = Math.sqrt(abLenSq);
+    const segTx = abx / segLen;
+    const segTz = abz / segLen;
+
+    let penalty = 0;
+    if (preferredTx !== undefined && preferredTz !== undefined) {
+      const dot = segTx * preferredTx + segTz * preferredTz;
+      if (dot < 0.25) penalty += 10000;
+    }
+
+    const score = distSq + penalty;
+    if (score < bestScore) {
+      bestScore = score;
+      bestS = projS;
+      bestTx = segTx;
+      bestTz = segTz;
+      bestY = THREE.MathUtils.lerp(a.y, b.y, t);
+    }
+  }
+
+  if (bestScore === Infinity) return null;
+  return { s: bestS, tx: bestTx, tz: bestTz, y: bestY };
+}
+
+/**
+ * Builds ONLY the clean, continuous right-hand main road lane polyline.
+ * Zero bus-bay detours and zero terminal turnaround loop injections.
+ */
 function buildDirectedLeg(
-  route: RouteDef,
   nodeIds: string[],
-  stops: RouteStopRef[],
-  routeHash: number
+  stops: RouteStopRef[]
 ): DirectedLanePath {
   if (!nodeIds || nodeIds.length < 2) {
     return { waypoints: [], totalLength: 0, stopArcPositions: [] };
@@ -127,25 +143,7 @@ function buildDirectedLeg(
     y: number;
     z: number;
     nodeId?: string;
-    bayId?: string;
-    terminalId?: string;
-    stopName?: string;
-    inBusBay?: boolean;
-    isTerminalApron?: boolean;
   }[] = [];
-
-  // Map scheduled recessed bus bays by edgeId
-  const bayStopsByEdge = new Map<string, BusBayDef[]>();
-  for (const st of stops) {
-    if (st.kind === 'bay') {
-      const bay = BUS_BAY_MAP.get(st.id);
-      if (bay) {
-        const list = bayStopsByEdge.get(bay.edgeId) || [];
-        list.push(bay);
-        bayStopsByEdge.set(bay.edgeId, list);
-      }
-    }
-  }
 
   for (let idx = 0; idx < nodeIds.length - 1; idx++) {
     const aId = nodeIds[idx];
@@ -159,94 +157,62 @@ function buildDirectedLeg(
     const nodeA = NODE_MAP.get(aId)!;
     const nodeB = NODE_MAP.get(bId)!;
 
-    // Outermost right-hand transit lane center (matches BusBayBuilder's laneCenterOffset across 2/4/6 lanes!)
+    // Right-hand transit lane offset matches BusBayBuilder & RoadMeshBuilder
     const roadHalfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5;
     const laneOffset = roadHalfW - spec.laneWidth * 0.5;
 
-    const trimStart = nodeA.kind === 'square' ? (nodeA.squareRadius || 28) - 2 : nodeA.kind === 'terminal' ? 12 : 10;
-    const trimEnd = nodeB.kind === 'square' ? (nodeB.squareRadius || 28) - 2 : nodeB.kind === 'terminal' ? 12 : 10;
+    const trimStart =
+      idx === 0
+        ? 6
+        : nodeA.kind === 'square'
+        ? (nodeA.squareRadius || 28) - 2
+        : 10;
+    const trimEnd =
+      idx === nodeIds.length - 2
+        ? 6
+        : nodeB.kind === 'square'
+        ? (nodeB.squareRadius || 28) - 2
+        : 10;
 
-    // Filter matching right-hand bays for travel direction
-    const edgeBays = (bayStopsByEdge.get(edge.id) || []).filter(
-      (b) => (forward && b.side === 1) || (!forward && b.side === -1)
-    );
-
-    const ordered = forward ? samples : [...samples].reverse();
-
-    // Terminal Start Exit Loop (idx === 0)
-    if (idx === 0) {
-      const termA = TERMINAL_BY_NODE.get(aId);
-      if (termA) {
-        rawPoints.push(...buildTerminalLoopPoints(termA.id, nodeA.y, route.category, routeHash, 'exit'));
+    if (forward) {
+      for (let i = 0; i < samples.length; i++) {
+        const sp = samples[i];
+        if (sp.s < trimStart || sp.s > length - trimEnd) continue;
+        rawPoints.push({
+          x: sp.x + sp.nx * laneOffset,
+          y: sp.y,
+          z: sp.z + sp.nz * laneOffset,
+        });
+      }
+    } else {
+      for (let i = samples.length - 1; i >= 0; i--) {
+        const sp = samples[i];
+        const sFromA = length - sp.s;
+        if (sFromA < trimStart || sFromA > length - trimEnd) continue;
+        // Reverse direction: right-hand normal becomes -sp.nx, -sp.nz
+        rawPoints.push({
+          x: sp.x - sp.nx * laneOffset,
+          y: sp.y,
+          z: sp.z - sp.nz * laneOffset,
+        });
       }
     }
 
-    for (let i = 0; i < ordered.length; i++) {
-      const sp = ordered[i];
-      const sFromA = forward ? sp.s : length - sp.s;
-      if (sFromA < trimStart || sFromA > length - trimEnd) continue;
-
-      const fX = forward ? sp.tx : -sp.tx;
-      const fZ = forward ? sp.tz : -sp.tz;
-      const rX = -fZ;
-      const rZ = fX;
-
-      let insideBay: BusBayDef | undefined;
-      for (const b of edgeBays) {
-        const bayCenterS = (forward ? b.tCenter : 1 - b.tCenter) * length;
-        if (Math.abs(sFromA - bayCenterS) < 23) {
-          insideBay = b;
-          break;
-        }
-      }
-
-      if (insideBay) {
-        const lastBay = rawPoints[rawPoints.length - 1]?.bayId;
-        if (lastBay !== insideBay.id) {
-          for (const [ex, ez] of insideBay.entryCurve) {
-            rawPoints.push({ x: ex, y: sp.y, z: ez, inBusBay: true });
-          }
-          rawPoints.push({
-            x: insideBay.dockPose.x,
-            y: insideBay.dockPose.y,
-            z: insideBay.dockPose.z,
-            bayId: insideBay.id,
-            stopName: insideBay.name,
-            inBusBay: true,
-          });
-          for (const [ox, oz] of insideBay.exitCurve) {
-            rawPoints.push({ x: ox, y: sp.y, z: oz, inBusBay: true });
-          }
-        }
-        continue;
-      }
-
-      rawPoints.push({
-        x: sp.x + rX * laneOffset,
-        y: sp.y,
-        z: sp.z + rZ * laneOffset,
-      });
-    }
-
-    // Swept-path transition around intermediate Node B
+    // Smooth forward intersection / Grand Square transition into edge[idx + 1]
     if (idx < nodeIds.length - 2) {
       const nextId = nodeIds[idx + 2];
       const nextPair = findEdgeBetween(bId, nextId);
-      const termB = TERMINAL_BY_NODE.get(bId);
-
-      if (termB) {
-        // Intermediate Terminal docking loop: entry -> bay -> exit
-        rawPoints.push(...buildTerminalLoopPoints(termB.id, nodeB.y, route.category, routeHash, 'entry'));
-        rawPoints.push(...buildTerminalLoopPoints(termB.id, nodeB.y, route.category, routeHash, 'exit').slice(1));
-      } else if (nextPair) {
+      if (nextPair) {
         const nextSamples = getEdgeSpline(nextPair.edge.id).samples;
-        const nSp = nextPair.forward ? nextSamples[1] : nextSamples[nextSamples.length - 2];
+        const nSp = nextPair.forward
+          ? nextSamples[Math.min(1, nextSamples.length - 1)]
+          : nextSamples[Math.max(0, nextSamples.length - 2)];
         const nextSpec = ROAD_CLASS_SPECS[nextPair.edge.roadClass];
         const nextRoadHalfW = (nextSpec.lanes * nextSpec.laneWidth + nextSpec.medianWidth) * 0.5;
         const nextLaneOff = nextRoadHalfW - nextSpec.laneWidth * 0.5;
 
-        const inFx = forward ? samples[samples.length - 2].tx : -samples[1].tx;
-        const inFz = forward ? samples[samples.length - 2].tz : -samples[1].tz;
+        const inFx = forward ? samples[Math.max(0, samples.length - 2)].tx : -samples[Math.min(1, samples.length - 1)].tx;
+        const inFz = forward ? samples[Math.max(0, samples.length - 2)].tz : -samples[Math.min(1, samples.length - 1)].tz;
         const outFx = nextPair.forward ? nSp.tx : -nSp.tx;
         const outFz = nextPair.forward ? nSp.tz : -nSp.tz;
 
@@ -260,7 +226,12 @@ function buildDirectedLeg(
 
           const ang0 = Math.atan2(pInZ, pInX);
           const ang1 = Math.atan2(pOutZ, pOutX);
-          const dAng = -(((ang0 - ang1) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2));
+          let dAng = -(((ang0 - ang1) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2));
+          // Prevent a nearly-adjacent right turn from wrapping into a full 360-degree loop
+          if (dAng < -Math.PI * 1.78) {
+            dAng += Math.PI * 2;
+          }
+
           const steps = 10;
           for (let k = 1; k < steps; k++) {
             const tt = k / steps;
@@ -276,46 +247,34 @@ function buildDirectedLeg(
           }
         } else {
           const pLast = rawPoints[rawPoints.length - 1];
-          const pOutX = nodeB.x + outFx * 12 + -outFz * nextLaneOff;
-          const pOutZ = nodeB.z + outFz * 12 + outFx * nextLaneOff;
+          const pOutX = nodeB.x + outFx * 10 + -outFz * nextLaneOff;
+          const pOutZ = nodeB.z + outFz * 10 + outFx * nextLaneOff;
           if (pLast) {
-            const c1x = pLast.x + inFx * 8;
-            const c1z = pLast.z + inFz * 8;
-            const c2x = pOutX - outFx * 8;
-            const c2z = pOutZ - outFz * 8;
-            const curve = new THREE.CubicBezierCurve3(
-              new THREE.Vector3(pLast.x, nodeB.y, pLast.z),
-              new THREE.Vector3(c1x, nodeB.y, c1z),
-              new THREE.Vector3(c2x, nodeB.y, c2z),
-              new THREE.Vector3(pOutX, nodeB.y, pOutZ)
-            );
-            for (let k = 1; k <= 5; k++) {
-              const pt = curve.getPoint(k / 6);
-              rawPoints.push({
-                x: pt.x,
-                y: pt.y,
-                z: pt.z,
-                nodeId: k === 3 ? nodeB.id : undefined,
-              });
+            const sep = Math.hypot(pOutX - pLast.x, pOutZ - pLast.z);
+            if (sep > 1.5) {
+              const handle = Math.min(8, sep * 0.42);
+              const c1x = pLast.x + inFx * handle;
+              const c1z = pLast.z + inFz * handle;
+              const c2x = pOutX - outFx * handle;
+              const c2z = pOutZ - outFz * handle;
+              const curve = new THREE.CubicBezierCurve3(
+                new THREE.Vector3(pLast.x, nodeB.y, pLast.z),
+                new THREE.Vector3(c1x, nodeB.y, c1z),
+                new THREE.Vector3(c2x, nodeB.y, c2z),
+                new THREE.Vector3(pOutX, nodeB.y, pOutZ)
+              );
+              for (let k = 1; k <= 5; k++) {
+                const pt = curve.getPoint(k / 6);
+                rawPoints.push({
+                  x: pt.x,
+                  y: pt.y,
+                  z: pt.z,
+                  nodeId: k === 3 ? nodeB.id : undefined,
+                });
+              }
             }
           }
         }
-      }
-    }
-
-    // Terminal End Entry Loop (idx === nodeIds.length - 2)
-    if (idx === nodeIds.length - 2) {
-      const termB = TERMINAL_BY_NODE.get(bId);
-      if (termB) {
-        rawPoints.push(...buildTerminalLoopPoints(termB.id, nodeB.y, route.category, routeHash, 'entry'));
-      } else {
-        rawPoints.push({
-          x: nodeB.x,
-          y: nodeB.y,
-          z: nodeB.z,
-          nodeId: nodeB.id,
-          stopName: nodeB.name,
-        });
       }
     }
   }
@@ -328,71 +287,132 @@ function buildDirectedLeg(
   let s = 0;
   for (let i = 0; i < rawPoints.length; i++) {
     const p = rawPoints[i];
-    if (i > 0) {
-      const prev = rawPoints[i - 1];
+    if (waypoints.length > 0) {
+      const prev = waypoints[waypoints.length - 1];
       const seg = Math.hypot(p.x - prev.x, p.z - prev.z);
-      if (seg < 0.05 && !p.bayId && !p.terminalId) continue;
+      if (seg < 0.25) continue;
       s += seg;
     }
-    const next = rawPoints[Math.min(rawPoints.length - 1, i + 1)];
-    const prev = rawPoints[Math.max(0, i - 1)];
+    waypoints.push({
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      tx: 0,
+      tz: -1,
+      s,
+      nodeId: p.nodeId,
+    });
+  }
+
+  for (let i = 0; i < waypoints.length; i++) {
+    const next = waypoints[Math.min(waypoints.length - 1, i + 1)];
+    const prev = waypoints[Math.max(0, i - 1)];
     const dx = next.x - prev.x;
     const dz = next.z - prev.z;
     const len = Math.hypot(dx, dz) || 1;
-    waypoints.push({
-      ...p,
-      tx: dx / len,
-      tz: dz / len,
-      s,
-    });
+    waypoints[i].tx = dx / len;
+    waypoints[i].tz = dz / len;
   }
 
   const totalLength = waypoints[waypoints.length - 1]?.s || 0;
   const stopArcPositions: DirectedStopTarget[] = [];
+  let prevStopMainS = 0;
 
   for (let i = 0; i < stops.length; i++) {
     const st = stops[i];
     if (i === 0) {
       const w0 = waypoints[0];
       stopArcPositions.push({
+        stopIndex: 0,
         stop: st,
-        sForward: 0,
+        mainRoadS: 0,
+        entryS: 0,
+        exitS: 0,
         x: w0.x,
         y: w0.y,
         z: w0.z,
         yaw: Math.atan2(-w0.tx, -w0.tz),
+        tx: w0.tx,
+        tz: w0.tz,
         isBay: false,
         isTerminal: st.kind === 'terminal',
       });
+      prevStopMainS = 0;
     } else if (i === stops.length - 1) {
       const wL = waypoints[waypoints.length - 1];
+      const finalS = totalLength;
       stopArcPositions.push({
+        stopIndex: stopArcPositions.length,
         stop: st,
-        sForward: totalLength,
+        mainRoadS: finalS,
+        entryS: Math.max(prevStopMainS + 6, finalS - 22),
+        exitS: finalS,
         x: wL.x,
         y: wL.y,
         z: wL.z,
         yaw: Math.atan2(-wL.tx, -wL.tz),
+        tx: wL.tx,
+        tz: wL.tz,
         isBay: false,
         isTerminal: st.kind === 'terminal',
       });
-    } else {
+    } else if (st.kind === 'bay') {
       const bay = BUS_BAY_MAP.get(st.id);
-      const wp = waypoints.find(
-        (w) => (st.kind === 'bay' && w.bayId === st.id) || (st.kind === 'terminal' && w.terminalId === st.id) || w.nodeId === st.nodeId
+      if (!bay) continue;
+      const proj = projectStopOntoWaypoints(
+        waypoints,
+        bay.dockPose.x,
+        bay.dockPose.z,
+        prevStopMainS + 14,
+        bay.entryTangent[0],
+        bay.entryTangent[1]
       );
-      if (wp) {
+      if (proj && proj.s < totalLength - 18) {
+        const entryS = Math.max(prevStopMainS + 4, proj.s - 20);
+        const exitS = Math.min(totalLength - 8, proj.s + 20);
         stopArcPositions.push({
+          stopIndex: stopArcPositions.length,
           stop: st,
-          sForward: wp.s,
-          x: wp.x,
-          y: wp.y,
-          z: wp.z,
-          yaw: bay ? bay.dockPose.yaw : Math.atan2(-wp.tx, -wp.tz),
-          isBay: Boolean(bay),
-          isTerminal: st.kind === 'terminal',
+          mainRoadS: proj.s,
+          entryS,
+          exitS,
+          x: bay.dockPose.x,
+          y: bay.dockPose.y,
+          z: bay.dockPose.z,
+          yaw: bay.dockPose.yaw,
+          tx: bay.entryTangent[0],
+          tz: bay.entryTangent[1],
+          isBay: true,
+          isTerminal: false,
           bayDef: bay,
         });
+        prevStopMainS = exitS;
+      }
+    } else {
+      // Intermediate terminal or node stop: project strictly forward onto main road
+      const termNode = NODE_MAP.get(st.nodeId);
+      if (!termNode) continue;
+      const proj = projectStopOntoWaypoints(waypoints, termNode.x, termNode.z, prevStopMainS + 14);
+      if (proj && proj.s < totalLength - 18) {
+        const sample = sampleCompiledTrajectory({ waypoints, totalLength, stopArcPositions }, proj.s);
+        const entryS = Math.max(prevStopMainS + 4, proj.s - 18);
+        const exitS = Math.min(totalLength - 8, proj.s + 18);
+        stopArcPositions.push({
+          stopIndex: stopArcPositions.length,
+          stop: st,
+          mainRoadS: proj.s,
+          entryS,
+          exitS,
+          x: sample.x,
+          y: sample.y,
+          z: sample.z,
+          yaw: Math.atan2(-sample.dx, -sample.dz),
+          tx: sample.dx,
+          tz: sample.dz,
+          isBay: false,
+          isTerminal: st.kind === 'terminal',
+        });
+        prevStopMainS = exitS;
       }
     }
   }
@@ -401,12 +421,15 @@ function buildDirectedLeg(
 }
 
 /**
- * Generates independent, physically separated right-hand Outbound & Inbound lane paths
- * with paired directional recessed bus bays and one-way terminal drive-through loops.
+ * Generates & caches independent right-hand Outbound & Inbound lane trajectories
+ * with monotonic forward-projected stop anchors.
  */
 export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory {
-  const hash = route.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const outbound = buildDirectedLeg(route, route.nodePath, route.stops, hash);
+  const key = getRouteCacheKey(route);
+  const cached = ROUTE_TRAJECTORY_CACHE.get(key);
+  if (cached) return cached;
+
+  const outbound = buildDirectedLeg(route.nodePath, route.stops);
 
   const revNodes = [...route.nodePath].reverse();
   const revStops: RouteStopRef[] = [];
@@ -417,34 +440,45 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
     } else {
       const opp = findOppositeDirectionalBay(st.id);
       if (opp) {
-        const edgePair = NODE_MAP.get(st.nodeId);
         revStops.push({
           kind: 'bay',
           id: opp.id,
-          nodeId: edgePair ? st.nodeId : st.nodeId,
+          nodeId: st.nodeId,
           name: opp.name,
         });
       }
     }
   }
 
-  const inbound = buildDirectedLeg(route, revNodes, revStops, hash + 1);
-  return { outbound, inbound };
+  const inbound = buildDirectedLeg(revNodes, revStops);
+  const compiled = { outbound, inbound };
+  ROUTE_TRAJECTORY_CACHE.set(key, compiled);
+  return compiled;
 }
 
 export function sampleCompiledTrajectory(
   leg: DirectedLanePath,
-  sRaw: number
-): { x: number; y: number; z: number; dx: number; dz: number; curvature: number; inBusBay: boolean } {
+  sRaw: number,
+  out?: TrajectorySample
+): TrajectorySample {
+  const target: TrajectorySample = out || { x: 0, y: 0, z: 0, dx: 0, dz: -1, curvature: 0 };
   const wps = leg.waypoints;
   if (wps.length < 2) {
-    return { x: 0, y: 0, z: 0, dx: 0, dz: -1, curvature: 0, inBusBay: false };
+    target.x = 0;
+    target.y = 0;
+    target.z = 0;
+    target.dx = 0;
+    target.dz = -1;
+    target.curvature = 0;
+    return target;
   }
 
   const s = Math.max(0, Math.min(leg.totalLength, sRaw));
   let lo = 0;
   let hi = wps.length - 2;
-  while (lo < hi) {
+  let iter = 0;
+  while (lo < hi && iter < 64) {
+    iter++;
     const mid = (lo + hi + 1) >> 1;
     if (wps[mid].s <= s) lo = mid;
     else hi = mid - 1;
@@ -455,23 +489,16 @@ export function sampleCompiledTrajectory(
   const span = Math.max(0.001, b.s - a.s);
   const t = (s - a.s) / span;
 
-  const x = THREE.MathUtils.lerp(a.x, b.x, t);
-  const y = THREE.MathUtils.lerp(a.y, b.y, t);
-  const z = THREE.MathUtils.lerp(a.z, b.z, t);
+  target.x = a.x + (b.x - a.x) * t;
+  target.y = a.y + (b.y - a.y) * t;
+  target.z = a.z + (b.z - a.z) * t;
 
-  const dx = (b.x - a.x) / span;
-  const dz = (b.z - a.z) / span;
+  target.dx = (b.x - a.x) / span;
+  target.dz = (b.z - a.z) / span;
 
   const cCross = a.tx * b.tz - a.tz * b.tx;
-  return {
-    x,
-    y,
-    z,
-    dx,
-    dz,
-    curvature: THREE.MathUtils.clamp(-cCross * 3.5, -1, 1),
-    inBusBay: Boolean(a.inBusBay || b.inBusBay),
-  };
+  target.curvature = Math.max(-1, Math.min(1, -cCross * 3.5));
+  return target;
 }
 
 export function findBaysForNodePath(nodePath: string[]): BusBayDef[] {

@@ -131,6 +131,8 @@ function createProceduralEnvMaps(gl: THREE.WebGLRenderer): THREE.Texture[] {
   return textures;
 }
 
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
 interface InnerProps {
   keysRef: React.MutableRefObject<Record<string, boolean>>;
 }
@@ -508,8 +510,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
       const mapRes = sun.shadow.mapSize.x || 2048;
       const texelSize = 190 / mapRes;
       const dir = shadowLightDirRef.current.copy(sunOffsetRef.current).normalize();
-      const worldUp = new THREE.Vector3(0, 1, 0);
-      const right = shadowRightRef.current.crossVectors(worldUp, dir).normalize();
+      const right = shadowRightRef.current.crossVectors(WORLD_UP, dir).normalize();
       const up = shadowUpRef.current.crossVectors(dir, right).normalize();
 
       const lt = lookTargetRef.current;
