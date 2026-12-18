@@ -1,0 +1,322 @@
+import * as THREE from 'three';
+import { ROAD_CLASS_SPECS } from '../../store/constants';
+import { DistrictId, RoadClass, WorldEdge, WorldNode } from '../../types/game';
+import { Terrain, getRiverCenterX } from './TerrainBuilder';
+
+export interface NodeWithElev extends WorldNode {
+  y: number;
+}
+
+export const WORLD_NODES: NodeWithElev[] = [
+  // 4 Iconic Grand Dynamic Squares
+  { id: 'sq_clock', name: 'Central Clock Plaza', x: 0, z: 0, y: 0, kind: 'square', district: 'downtown', squareRadius: 32, squareTheme: 'clock' },
+  { id: 'sq_tech', name: 'Tech Metro Square', x: 320, z: -240, y: 0, kind: 'square', district: 'tech', squareRadius: 28, squareTheme: 'arch' },
+  { id: 'sq_river', name: 'Riverside Fountain Chowk', x: 250, z: 150, y: 0, kind: 'square', district: 'waterfront', squareRadius: 30, squareTheme: 'fountain' },
+  { id: 'sq_market', name: 'Commercial Grand Circle', x: -290, z: -190, y: 0, kind: 'square', district: 'commercial', squareRadius: 28, squareTheme: 'spire' },
+
+  // 7 Major Arterial Signalized Junctions
+  { id: 'sig_north_core', name: 'North Civic Junction', x: 0, z: -330, y: 0, kind: 'signal', district: 'downtown' },
+  { id: 'sig_south_core', name: 'South Metro Crossing', x: 0, z: 310, y: 0, kind: 'signal', district: 'commercial' },
+  { id: 'sig_west_park', name: 'Lakeside Avenue Junction', x: -340, z: 150, y: 0, kind: 'signal', district: 'waterfront' },
+  { id: 'sig_east_ind', name: 'Logistics Park Signal', x: 520, z: 150, y: 0, kind: 'signal', district: 'industrial' },
+  { id: 'sig_ne_tech', name: 'Innovation East Gate', x: 540, z: -240, y: 0, kind: 'signal', district: 'tech' },
+  { id: 'sig_nw_res', name: 'Oakwood Boulevard', x: -540, z: -220, y: 0, kind: 'signal', district: 'residential' },
+  { id: 'sig_sw_sub', name: 'Westfield Crossing', x: -450, z: 420, y: 0, kind: 'signal', district: 'suburban' },
+
+  // 4 Architectural Bus Terminals (City Borders & Gateways)
+  { id: 'term_north', name: 'North Gateway Terminal', x: 20, z: -660, y: 0, kind: 'terminal', district: 'tech', terminalId: 'north' },
+  { id: 'term_west', name: 'West Metro Hub', x: -720, z: -30, y: 0, kind: 'terminal', district: 'residential', terminalId: 'west' },
+  { id: 'term_south', name: 'South Regional Terminal', x: -90, z: 650, y: 0, kind: 'terminal', district: 'commercial', terminalId: 'south' },
+  { id: 'term_east', name: 'East Bypass Terminal', x: 730, z: -30, y: 0, kind: 'terminal', district: 'industrial', terminalId: 'east' },
+
+  // Unsignalized Local & Ring Bypass Interchanges
+  { id: 'bp_nw', name: 'NW Ring Interchange', x: -680, z: -560, y: 0, kind: 'unsignalized', district: 'suburban' },
+  { id: 'bp_ne', name: 'NE Ring Interchange', x: 680, z: -560, y: 0, kind: 'unsignalized', district: 'tech' },
+  { id: 'bp_se', name: 'SE Ring Interchange', x: 680, z: 560, y: 0, kind: 'unsignalized', district: 'industrial' },
+  { id: 'bp_sw', name: 'SW Ring Interchange', x: -680, z: 560, y: 0, kind: 'unsignalized', district: 'suburban' },
+  { id: 'loc_park_e', name: 'Park East Promenade', x: -110, z: 150, y: 0, kind: 'unsignalized', district: 'waterfront' },
+  { id: 'loc_res_w', name: 'Maple Grove Street', x: -540, z: 40, y: 0, kind: 'unsignalized', district: 'residential' },
+  { id: 'loc_ind_s', name: 'Foundry Road', x: 420, z: 420, y: 0, kind: 'unsignalized', district: 'industrial' },
+  { id: 'loc_com_n', name: 'Old Market Lane', x: -290, z: -430, y: 0, kind: 'unsignalized', district: 'commercial' },
+
+  // 4 Surrounding Small Towns & Villages
+  { id: 'vil_greenvale', name: 'Greenvale Village', x: -1180, z: -980, y: 6.5, kind: 'village', district: 'greenvale' },
+  { id: 'vil_riverbend', name: 'Riverbend Town', x: -1290, z: 260, y: 4.5, kind: 'village', district: 'riverbend' },
+  { id: 'vil_hillcrest', name: 'Hillcrest Settlement', x: 1180, z: -780, y: 10.5, kind: 'village', district: 'hillcrest' },
+  { id: 'vil_meadowbrook', name: 'Meadowbrook Market', x: 1080, z: 980, y: 5.5, kind: 'village', district: 'meadowbrook' },
+];
+
+export const NODE_MAP = new Map<string, NodeWithElev>(WORLD_NODES.map((n) => [n.id, n]));
+
+function makeEdge(
+  id: string,
+  from: string,
+  to: string,
+  roadClass: RoadClass,
+  district: DistrictId,
+  mids: [number, number][] = [],
+  isBridge = false
+): WorldEdge {
+  const a = NODE_MAP.get(from)!;
+  const b = NODE_MAP.get(to)!;
+  const spec = ROAD_CLASS_SPECS[roadClass];
+  return {
+    id,
+    from,
+    to,
+    roadClass,
+    lanes: spec.lanes,
+    laneWidth: spec.laneWidth,
+    medianWidth: spec.medianWidth,
+    speedLimit: spec.speedLimit,
+    controlPoints: [[a.x, a.z], ...mids, [b.x, b.z]],
+    hasSidewalk: spec.sidewalk > 0,
+    isBridge,
+    district,
+  };
+}
+
+export const WORLD_EDGES: WorldEdge[] = [
+  // Primary 6-Lane Downtown & Grand Square Boulevards
+  makeEdge('e_clk_n', 'sq_clock', 'sig_north_core', 'boulevard6', 'downtown', [[12, -165]]),
+  makeEdge('e_clk_s', 'sq_clock', 'sig_south_core', 'boulevard6', 'downtown', [[-10, 155]]),
+  makeEdge('e_clk_mkt', 'sq_clock', 'sq_market', 'boulevard6', 'commercial', [[-155, -80]]),
+  makeEdge('e_clk_tech', 'sq_clock', 'sq_tech', 'boulevard6', 'tech', [[165, -105]], true),
+  makeEdge('e_clk_riv', 'sq_clock', 'sq_river', 'boulevard6', 'waterfront', [[125, 70]], true),
+
+  // 4-Lane Arterials
+  makeEdge('e_ncore_tn', 'sig_north_core', 'term_north', 'arterial4', 'downtown', [[10, -500]]),
+  makeEdge('e_ncore_tech', 'sig_north_core', 'sq_tech', 'arterial4', 'tech', [[160, -310]], true),
+  makeEdge('e_ncore_com', 'sig_north_core', 'loc_com_n', 'collector2', 'commercial'),
+  makeEdge('e_com_mkt', 'loc_com_n', 'sq_market', 'collector2', 'commercial'),
+  makeEdge('e_mkt_nw', 'sq_market', 'sig_nw_res', 'arterial4', 'residential'),
+  makeEdge('e_nw_tw', 'sig_nw_res', 'term_west', 'arterial4', 'residential', [[-650, -135]]),
+  makeEdge('e_nw_bp', 'sig_nw_res', 'bp_nw', 'collector2', 'suburban'),
+  makeEdge('e_mkt_wp', 'sq_market', 'sig_west_park', 'arterial4', 'waterfront', [[-330, -15]]),
+  makeEdge('e_wp_pe', 'sig_west_park', 'loc_park_e', 'arterial4', 'waterfront', [[-220, 125]]),
+  makeEdge('e_pe_riv', 'loc_park_e', 'sq_river', 'arterial4', 'waterfront', [[70, 165]], true),
+  makeEdge('e_pe_sc', 'loc_park_e', 'sig_south_core', 'collector2', 'waterfront'),
+  makeEdge('e_sc_ts', 'sig_south_core', 'term_south', 'arterial4', 'commercial', [[-45, 485]]),
+  makeEdge('e_wp_sw', 'sig_west_park', 'sig_sw_sub', 'arterial4', 'suburban', [[-410, 290]]),
+  makeEdge('e_sw_sc', 'sig_sw_sub', 'sig_south_core', 'collector2', 'suburban', [[-225, 395]]),
+  makeEdge('e_sw_bpsw', 'sig_sw_sub', 'bp_sw', 'collector2', 'suburban'),
+  makeEdge('e_tech_net', 'sq_tech', 'sig_ne_tech', 'arterial4', 'tech'),
+  makeEdge('e_tech_riv', 'sq_tech', 'sq_river', 'arterial4', 'tech', [[310, -45]]),
+  makeEdge('e_riv_eind', 'sq_river', 'sig_east_ind', 'arterial4', 'industrial'),
+  makeEdge('e_net_te', 'sig_ne_tech', 'term_east', 'arterial4', 'tech', [[645, -140]]),
+  makeEdge('e_eind_te', 'sig_east_ind', 'term_east', 'arterial4', 'industrial', [[645, 65]]),
+  makeEdge('e_eind_inds', 'sig_east_ind', 'loc_ind_s', 'collector2', 'industrial'),
+  makeEdge('e_inds_sc', 'loc_ind_s', 'sig_south_core', 'collector2', 'industrial', [[210, 390]], true),
+  makeEdge('e_inds_bpse', 'loc_ind_s', 'bp_se', 'collector2', 'industrial'),
+  makeEdge('e_wp_resw', 'sig_west_park', 'loc_res_w', 'collector2', 'residential', [[-450, 100]]),
+  makeEdge('e_resw_nw', 'loc_res_w', 'sig_nw_res', 'collector2', 'residential'),
+  makeEdge('e_resw_tw', 'loc_res_w', 'term_west', 'collector2', 'residential'),
+
+  // 4-Lane Perimeter Ring Bypass Expressway
+  makeEdge('e_ring_nw_tn', 'bp_nw', 'term_north', 'highway4', 'suburban', [[-340, -640]]),
+  makeEdge('e_ring_tn_ne', 'term_north', 'bp_ne', 'highway4', 'tech', [[360, -640]], true),
+  makeEdge('e_ring_ne_te', 'bp_ne', 'term_east', 'highway4', 'tech', [[735, -310]]),
+  makeEdge('e_ring_te_se', 'term_east', 'bp_se', 'highway4', 'industrial', [[735, 290]]),
+  makeEdge('e_ring_se_ts', 'bp_se', 'term_south', 'highway4', 'industrial', [[300, 645]], true),
+  makeEdge('e_ring_ts_sw', 'term_south', 'bp_sw', 'highway4', 'suburban', [[-400, 640]]),
+  makeEdge('e_ring_sw_tw', 'bp_sw', 'term_west', 'highway4', 'suburban', [[-735, 280]]),
+  makeEdge('e_ring_tw_nw', 'term_west', 'bp_nw', 'highway4', 'residential', [[-735, -310]]),
+
+  // Winding Regional Highways to the 4 Outlying Villages
+  makeEdge('e_reg_gv_nw', 'bp_nw', 'vil_greenvale', 'rural2', 'greenvale', [[-880, -720], [-1040, -860]]),
+  makeEdge('e_reg_gv_tn', 'term_north', 'vil_greenvale', 'rural2', 'greenvale', [[-380, -860], [-820, -960]]),
+  makeEdge('e_reg_rb_tw', 'term_west', 'vil_riverbend', 'rural2', 'riverbend', [[-960, 70], [-1140, 190]]),
+  makeEdge('e_reg_gv_rb', 'vil_greenvale', 'vil_riverbend', 'rural2', 'riverbend', [[-1320, -560], [-1340, -140]]),
+  makeEdge('e_reg_hc_ne', 'bp_ne', 'vil_hillcrest', 'rural2', 'hillcrest', [[880, -640], [1040, -730]]),
+  makeEdge('e_reg_hc_te', 'term_east', 'vil_hillcrest', 'rural2', 'hillcrest', [[940, -260], [1090, -520]]),
+  makeEdge('e_reg_mb_se', 'bp_se', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[860, 730], [980, 860]]),
+  makeEdge('e_reg_mb_ts', 'term_south', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[260, 890], [680, 960]], true),
+];
+
+export const EDGE_MAP = new Map<string, WorldEdge>(WORLD_EDGES.map((e) => [e.id, e]));
+
+export interface EdgeSplineSample {
+  x: number;
+  y: number;
+  z: number;
+  tx: number;
+  tz: number;
+  nx: number; // right-hand perpendicular in XZ
+  nz: number;
+  s: number; // arc length from start
+}
+
+const EDGE_CURVES_CACHE = new Map<string, { curve: THREE.CatmullRomCurve3; length: number; samples: EdgeSplineSample[] }>();
+
+/**
+ * Generates smooth 3D spline samples for an edge, bridging gracefully over the curving river when needed.
+ */
+export function getEdgeSpline(edgeId: string): {
+  curve: THREE.CatmullRomCurve3;
+  length: number;
+  samples: EdgeSplineSample[];
+} {
+  const cached = EDGE_CURVES_CACHE.get(edgeId);
+  if (cached) return cached;
+
+  const edge = EDGE_MAP.get(edgeId)!;
+  const nodeA = NODE_MAP.get(edge.from)!;
+  const nodeB = NODE_MAP.get(edge.to)!;
+
+  const pts3: THREE.Vector3[] = edge.controlPoints.map(([px, pz], idx) => {
+    const t = idx / Math.max(1, edge.controlPoints.length - 1);
+    const smoothT = t * t * (3 - 2 * t);
+    let y = THREE.MathUtils.lerp(nodeA.y, nodeB.y, smoothT);
+    if (edge.isBridge) {
+      const riverDx = Math.abs(px - getRiverCenterX(pz));
+      if (riverDx < 52) {
+        y += (1 - riverDx / 52) * 1.85;
+      }
+    }
+    return new THREE.Vector3(px, y, pz);
+  });
+
+  const curve = new THREE.CatmullRomCurve3(pts3, false, 'catmullrom', 0.35);
+  const length = curve.getLength();
+  const count = Math.max(18, Math.ceil(length / 8));
+  const samples: EdgeSplineSample[] = [];
+
+  for (let i = 0; i <= count; i++) {
+    const u = i / count;
+    const p = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u);
+    const lenXZ = Math.hypot(tan.x, tan.z) || 1;
+    const tx = tan.x / lenXZ;
+    const tz = tan.z / lenXZ;
+    samples.push({
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      tx,
+      tz,
+      nx: -tz, // right-hand lateral vector when facing (tx, tz)
+      nz: tx,
+      s: u * length,
+    });
+  }
+
+  const res = { curve, length, samples };
+  EDGE_CURVES_CACHE.set(edgeId, res);
+  return res;
+}
+
+/**
+ * Registers smooth terrain flattening capsules & discs under all world nodes, terminals & roads.
+ */
+export function registerWorldTerrainGrading(): void {
+  Terrain.resetGrading();
+  EDGE_CURVES_CACHE.clear();
+
+  for (const node of WORLD_NODES) {
+    const rad =
+      node.kind === 'square'
+        ? (node.squareRadius || 30) + 8
+        : node.kind === 'terminal'
+        ? 68
+        : node.kind === 'village'
+        ? 110
+        : 24;
+    Terrain.addDisc({
+      x: node.x,
+      z: node.z,
+      radius: rad,
+      blendWidth: node.kind === 'village' ? 55 : 26,
+      targetY: node.y,
+    });
+  }
+
+  for (const edge of WORLD_EDGES) {
+    const { samples } = getEdgeSpline(edge.id);
+    const spec = ROAD_CLASS_SPECS[edge.roadClass];
+    const halfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5 + spec.sidewalk + 3.5;
+    for (let i = 0; i < samples.length - 1; i += 2) {
+      const a = samples[i];
+      const b = samples[Math.min(samples.length - 1, i + 2)];
+      // Skip flattening riverbed underneath elevated bridges
+      if (edge.isBridge && Math.abs((a.x + b.x) * 0.5 - getRiverCenterX((a.z + b.z) * 0.5)) < 44) {
+        continue;
+      }
+      Terrain.addCapsule({
+        ax: a.x,
+        az: a.z,
+        bx: b.x,
+        bz: b.z,
+        halfWidth: halfW,
+        blendWidth: 18,
+        targetY: (a.y + b.y) * 0.5,
+      });
+    }
+  }
+}
+
+export function findEdgeBetween(nodeA: string, nodeB: string): { edge: WorldEdge; forward: boolean } | null {
+  for (const e of WORLD_EDGES) {
+    if (e.from === nodeA && e.to === nodeB) return { edge: e, forward: true };
+    if (e.to === nodeA && e.from === nodeB) return { edge: e, forward: false };
+  }
+  return null;
+}
+
+/**
+ * Shortest-path Dijkstra on the road graph (auto-computes routes in Command Centre).
+ */
+export function findGraphPath(
+  startNodeId: string,
+  endNodeId: string,
+  allowedClasses?: Set<RoadClass>
+): { nodeIds: string[]; distanceMeters: number } | null {
+  if (startNodeId === endNodeId) return { nodeIds: [startNodeId], distanceMeters: 0 };
+
+  const dist = new Map<string, number>();
+  const prev = new Map<string, string>();
+  const unvisited = new Set<string>(WORLD_NODES.map((n) => n.id));
+
+  WORLD_NODES.forEach((n) => dist.set(n.id, Infinity));
+  dist.set(startNodeId, 0);
+
+  while (unvisited.size > 0) {
+    let curr: string | null = null;
+    let bestD = Infinity;
+    for (const id of unvisited) {
+      const d = dist.get(id) ?? Infinity;
+      if (d < bestD) {
+        bestD = d;
+        curr = id;
+      }
+    }
+    if (!curr || bestD === Infinity) break;
+    if (curr === endNodeId) break;
+    unvisited.delete(curr);
+
+    for (const edge of WORLD_EDGES) {
+      if (allowedClasses && !allowedClasses.has(edge.roadClass)) continue;
+      let neighbor: string | null = null;
+      if (edge.from === curr) neighbor = edge.to;
+      else if (edge.to === curr) neighbor = edge.from;
+      if (!neighbor || !unvisited.has(neighbor)) continue;
+
+      const edgeLen = getEdgeSpline(edge.id).length;
+      const alt = bestD + edgeLen;
+      if (alt < (dist.get(neighbor) ?? Infinity)) {
+        dist.set(neighbor, alt);
+        prev.set(neighbor, curr);
+      }
+    }
+  }
+
+  const endDist = dist.get(endNodeId) ?? Infinity;
+  if (endDist === Infinity) return null;
+
+  const nodeIds: string[] = [];
+  let trace: string | undefined = endNodeId;
+  while (trace) {
+    nodeIds.unshift(trace);
+    trace = prev.get(trace);
+  }
+  return { nodeIds, distanceMeters: Math.round(endDist) };
+}
