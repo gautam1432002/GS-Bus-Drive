@@ -322,7 +322,10 @@ interface GameState {
   setCategoryFilter: (cat: 'all' | 'city' | 'intercity') => void;
   cycleFollowedBus: (delta: number) => void;
 
-  upsertRoute: (route: RouteDef, isExisting?: boolean) => { ok: boolean; error?: string };
+  upsertRoute: (route: RouteDef, isExisting?: boolean, originalId?: string) => { ok: boolean; error?: string };
+  duplicateRoute: (id: string) => RouteDef | null;
+  reorderRouteStops: (routeId: string, stops: RouteStopRef[], nodePath: string[]) => void;
+  syncBayRefAcrossRoutes: (bayId: string, nodeId: string, name: string) => void;
   toggleRouteActive: (id: string) => void;
   deleteRoute: (id: string) => void;
   setRoutesList: (routes: RouteDef[]) => void;
@@ -457,20 +460,80 @@ export const useGameStore = create<GameState>((set, get) => ({
       followBusRequest: s.followBusRequest + (delta >= 0 ? 1 : -1) * 1000 + delta,
     })),
 
-  upsertRoute: (route, isExisting = false) => {
+  upsertRoute: (route, isExisting = false, originalId) => {
     const id = route.id.trim();
     if (!id) return { ok: false, error: 'Give the route a unique ID.' };
     const { routes } = get();
-    const existingIdx = routes.findIndex((r) => r.id === id);
-    if (existingIdx >= 0 && !isExisting) {
+    const lookupId = originalId || id;
+    const existingIdx = routes.findIndex((r) => r.id === lookupId);
+    const conflictIdx = routes.findIndex((r) => r.id === id);
+    if (conflictIdx >= 0 && (!isExisting || conflictIdx !== existingIdx)) {
       return { ok: false, error: 'That route ID already exists.' };
     }
+    const normalized: RouteDef = {
+      ...route,
+      id,
+      directionMode: route.directionMode || 'bidirectional',
+      turnaroundMode: route.turnaroundMode || 'terminal',
+      fleetEnd: route.directionMode === 'one-way' ? 0 : route.fleetEnd,
+    };
     const next = [...routes];
-    if (existingIdx >= 0) next[existingIdx] = route;
-    else next.push(route);
+    if (existingIdx >= 0 && isExisting) next[existingIdx] = normalized;
+    else next.push(normalized);
     persistRoutes(next);
     set({ routes: next, selectedRouteId: id });
     return { ok: true };
+  },
+
+  duplicateRoute: (id) => {
+    const src = get().routes.find((r) => r.id === id);
+    if (!src) return null;
+    const copy: RouteDef = JSON.parse(JSON.stringify(src));
+    let candidate = `${src.id} Copy`;
+    let n = 2;
+    while (get().routes.some((r) => r.id === candidate)) {
+      candidate = `${src.id} Copy ${n++}`;
+    }
+    copy.id = candidate;
+    copy.active = false;
+    const next = [...get().routes, copy];
+    persistRoutes(next);
+    set({ routes: next });
+    return copy;
+  },
+
+  reorderRouteStops: (routeId, stops, nodePath) => {
+    set((s) => {
+      const next = s.routes.map((r) =>
+        r.id === routeId
+          ? {
+              ...r,
+              stops,
+              nodePath,
+              fromTerminalId: stops[0]?.kind === 'terminal' ? stops[0].id : r.fromTerminalId,
+              toTerminalId:
+                stops[stops.length - 1]?.kind === 'terminal'
+                  ? stops[stops.length - 1].id
+                  : r.toTerminalId,
+            }
+          : r
+      );
+      persistRoutes(next);
+      return { routes: next };
+    });
+  },
+
+  syncBayRefAcrossRoutes: (bayId, nodeId, name) => {
+    set((s) => {
+      const next = s.routes.map((r) => ({
+        ...r,
+        stops: r.stops.map((st) =>
+          st.kind === 'bay' && st.id === bayId ? { ...st, nodeId, name } : st
+        ),
+      }));
+      persistRoutes(next);
+      return { routes: next };
+    });
   },
 
   toggleRouteActive: (id) => {

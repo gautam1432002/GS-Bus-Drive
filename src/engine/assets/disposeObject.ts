@@ -6,7 +6,7 @@ import * as THREE from 'three';
 export function disposeObjectTree(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
+    if (mesh.geometry && !mesh.geometry.userData?.shared) {
       mesh.geometry.dispose();
     }
     const matOrArr = mesh.material;

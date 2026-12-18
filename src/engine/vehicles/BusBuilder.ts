@@ -63,23 +63,43 @@ const SHARED_SPOKE_GEO = new THREE.BoxGeometry(0.045, 0.25, 0.06);
 const SHARED_LUG_GEO = new THREE.CylinderGeometry(0.015, 0.015, 0.04, 6);
 const SHARED_ARCH_FLARE_GEO = new THREE.TorusGeometry(0.64, 0.045, 8, 18, Math.PI);
 
+[
+  SHARED_TIRE_LATHE_GEO,
+  SHARED_RIM_BARREL_GEO,
+  SHARED_RIM_LIP_GEO,
+  SHARED_HUB_GEO,
+  SHARED_BRAKE_DISC_GEO,
+  SHARED_CALIPER_GEO,
+  SHARED_SPOKE_GEO,
+  SHARED_LUG_GEO,
+  SHARED_ARCH_FLARE_GEO,
+].forEach((g) => {
+  g.userData.shared = true;
+});
+
 const BRAKE_DISC_MAT = new THREE.MeshStandardMaterial({
   color: 0x64748b,
   roughness: 0.35,
   metalness: 0.85,
 });
+BRAKE_DISC_MAT.userData.shared = true;
 const CALIPER_MAT = new THREE.MeshStandardMaterial({
   color: 0xdc2626,
   roughness: 0.35,
   metalness: 0.3,
 });
+CALIPER_MAT.userData.shared = true;
 
-const SKIN_MATS = [0xf1c9a5, 0xc68642, 0x8d5524, 0xe0ac69].map(
-  (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 })
-);
-const CLOTH_MATS = [0xd33f49, 0x2d6cdf, 0x3aa17e, 0xe9b824, 0x7048e8, 0xeeeeee, 0x333a40].map(
-  (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })
-);
+const SKIN_MATS = [0xf1c9a5, 0xc68642, 0x8d5524, 0xe0ac69].map((c) => {
+  const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 });
+  m.userData.shared = true;
+  return m;
+});
+const CLOTH_MATS = [0xd33f49, 0x2d6cdf, 0x3aa17e, 0xe9b824, 0x7048e8, 0xeeeeee, 0x333a40].map((c) => {
+  const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+  m.userData.shared = true;
+  return m;
+});
 
 function createPersonMesh(x: number, y: number, z: number, idx: number): THREE.Group {
   const g = new THREE.Group();

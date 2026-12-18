@@ -553,7 +553,8 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
                         <span className="text-[10px] uppercase text-slate-400">{r.category}</span>
                       </div>
                       <div className="text-[10px] text-slate-300 mb-1.5 truncate">
-                        {r.stops[0]?.name} ⇄ {r.stops[r.stops.length - 1]?.name}
+                        {r.stops[0]?.name} {r.directionMode === 'one-way' ? '→' : '⇄'}{' '}
+                        {r.stops[r.stops.length - 1]?.name}
                       </div>
                       <div
                         className="flex items-center gap-1.5 text-[11px] text-slate-300"
@@ -573,20 +574,26 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
                         >
                           +
                         </button>
-                        <span className="ml-1">End</span>
-                        <button
-                          onClick={() => adjustRouteFleet(r.id, false, -1, true)}
-                          className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <b className="w-3 text-center text-white">{r.fleetEnd}</b>
-                        <button
-                          onClick={() => adjustRouteFleet(r.id, false, 1, true)}
-                          className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
-                        >
-                          +
-                        </button>
+                        {r.directionMode !== 'one-way' ? (
+                          <>
+                            <span className="ml-1">End</span>
+                            <button
+                              onClick={() => adjustRouteFleet(r.id, false, -1, true)}
+                              className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <b className="w-3 text-center text-white">{r.fleetEnd}</b>
+                            <button
+                              onClick={() => adjustRouteFleet(r.id, false, 1, true)}
+                              className="w-5 h-5 rounded bg-black/50 border border-white/20 font-bold text-white cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </>
+                        ) : (
+                          <span className="ml-auto text-[10px] font-bold text-sky-300">ONE-WAY</span>
+                        )}
                       </div>
                     </div>
                   );

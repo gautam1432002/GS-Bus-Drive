@@ -32,6 +32,9 @@ function buildCarTireGeo(): THREE.LatheGeometry {
 const CAR_TIRE_GEO = buildCarTireGeo();
 const CAR_RIM_GEO = new THREE.CylinderGeometry(0.225, 0.225, 0.2, 16);
 const CAR_SPOKE_GEO = new THREE.BoxGeometry(0.035, 0.36, 0.045);
+CAR_TIRE_GEO.userData.shared = true;
+CAR_RIM_GEO.userData.shared = true;
+CAR_SPOKE_GEO.userData.shared = true;
 
 export function buildTrafficVehicle(vehicleClass: TrafficVehicleClass, seedIdx: number): TrafficCarRig {
   const root = new THREE.Group();

@@ -257,7 +257,7 @@ export class SimulationEngine {
           this.spawnAiBus(active, 'outbound', s, 1, opts);
         }
       }
-      if (inLen >= 20) {
+      if (r.directionMode !== 'one-way' && inLen >= 20) {
         for (let i = 0; i < r.fleetEnd; i++) {
           const s = (inLen * (i + 0.35)) / Math.max(1, r.fleetEnd + 0.8);
           this.spawnAiBus(active, 'inbound', s, 0, opts);
@@ -859,6 +859,7 @@ export class SimulationEngine {
     for (let rIdx = 0; rIdx < this.routesList.length; rIdx++) {
       const active = this.routesList[rIdx];
       for (const origin of [1, 0] as const) {
+        if (origin === 0 && active.def.directionMode === 'one-way') continue;
         if (active.pendingDispatch[origin] > 0 && this.simTime >= active.nextDispatchTime[origin]) {
           const leg: 'outbound' | 'inbound' = origin === 1 ? 'outbound' : 'inbound';
           const legTraj = active.trajectory[leg];
@@ -1070,11 +1071,12 @@ export class SimulationEngine {
 
       if (b.haltTimer <= 0) {
         if (isTerminalEnd) {
-          // Flip leg cleanly and clear completed stop ledger
+          // Flip leg for bidirectional or cleanly loop back to Start for one-way routes
           this.releaseStopQueue(b);
           b.activeStopTarget = null;
           b.completedStopIndices.clear();
-          b.leg = b.leg === 'outbound' ? 'inbound' : 'outbound';
+          const isOneWay = b.route.def.directionMode === 'one-way';
+          b.leg = isOneWay ? 'outbound' : b.leg === 'outbound' ? 'inbound' : 'outbound';
           b.s = 2;
           const nextTraj = b.route.trajectory[b.leg];
           b.nextStopIdx = Math.min(1, nextTraj.stopArcPositions.length - 1);
@@ -1162,7 +1164,7 @@ export class SimulationEngine {
         b.rightInd = false;
         b.leftInd = false;
         b.stopState = 'STOPPED';
-        b.haltTimer = Math.max(0.5, b.route.def.haltDuration);
+        b.haltTimer = Math.max(0.5, st.haltSeconds ?? b.route.def.haltDuration);
         const alight = Math.floor(b.load * Math.random() * 0.6);
         const board = 2 + Math.floor(Math.random() * 14);
         b.load = Math.max(0, Math.min(b.archetype.capacity, b.load - alight + board));
@@ -1492,7 +1494,10 @@ export class SimulationEngine {
       this.passengersServed += board + alight;
       const gain = board * 12 + alight * 6;
       this.score += gain;
-      p.haltTimer = Math.max(0.5, isLast ? p.route.def.turnaroundWait : p.route.def.haltDuration);
+      p.haltTimer = Math.max(
+        0.5,
+        isLast ? p.route.def.turnaroundWait : (stop.haltSeconds ?? p.route.def.haltDuration)
+      );
       p.servicedIdx = p.nextStopIdx;
       SoundEngine.playAirBrake();
       SoundEngine.playDoorChime();

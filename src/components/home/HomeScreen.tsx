@@ -330,6 +330,11 @@ export const HomeScreen: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-extrabold text-white text-sm truncate">{r.id}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {r.directionMode === 'one-way' && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                          1-WAY
+                        </span>
+                      )}
                       {pausedFlag && (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
                           PAUSED
@@ -346,12 +351,14 @@ export const HomeScreen: React.FC = () => {
                   <div className="text-xs text-slate-300 mt-1.5 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span className="truncate">
-                      {startName} ⇄ {endName}
+                      {startName} {r.directionMode === 'one-way' ? '→' : '⇄'} {endName}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-2 flex items-center justify-between">
                     <span>{r.stops.length} stops · {Math.round(r.speed * 3.6)} km/h</span>
-                    <span>{r.fleetStart + r.fleetEnd} buses</span>
+                    <span>
+                      {r.fleetStart + (r.directionMode === 'one-way' ? 0 : r.fleetEnd)} buses
+                    </span>
                   </div>
                 </button>
               );

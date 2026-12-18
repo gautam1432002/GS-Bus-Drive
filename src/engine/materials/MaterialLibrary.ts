@@ -94,6 +94,7 @@ class MaterialLibraryService {
       envMapIntensity: style === 'curtainGlass' ? 1.45 : 0.65,
     });
     mat.userData.isFacade = true;
+    mat.userData.shared = true;
     this.facadeCache.set(key, mat);
     return mat;
   }

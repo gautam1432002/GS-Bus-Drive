@@ -28,6 +28,7 @@ export interface DirectedStopTarget {
   tz: number;
   isBay: boolean;
   isTerminal: boolean;
+  haltSeconds?: number;
   bayDef?: BusBayDef;
 }
 
@@ -58,8 +59,10 @@ export function clearRouteTrajectoryCache(): void {
 }
 
 function getRouteCacheKey(route: RouteDef): string {
-  const stopSig = route.stops.map((s) => `${s.kind}:${s.id}:${s.nodeId}`).join('|');
-  return `${route.id}::${route.category}::${route.fromTerminalId}->${route.toTerminalId}::${route.nodePath.join(',')}::${stopSig}`;
+  const stopSig = route.stops
+    .map((s) => `${s.kind}:${s.id}:${s.nodeId}:${s.enabled !== false ? '1' : '0'}:${s.haltSeconds ?? ''}`)
+    .join('|');
+  return `${route.id}::${route.category}::${route.directionMode || 'bidirectional'}::${route.fromTerminalId}->${route.toTerminalId}::${route.nodePath.join(',')}::${stopSig}`;
 }
 
 /**
@@ -315,11 +318,12 @@ function buildDirectedLeg(
   }
 
   const totalLength = waypoints[waypoints.length - 1]?.s || 0;
+  const enabledStops = stops.filter((s) => s.enabled !== false);
   const stopArcPositions: DirectedStopTarget[] = [];
   let prevStopMainS = 0;
 
-  for (let i = 0; i < stops.length; i++) {
-    const st = stops[i];
+  for (let i = 0; i < enabledStops.length; i++) {
+    const st = enabledStops[i];
     if (i === 0) {
       const w0 = waypoints[0];
       stopArcPositions.push({
@@ -336,9 +340,10 @@ function buildDirectedLeg(
         tz: w0.tz,
         isBay: false,
         isTerminal: st.kind === 'terminal',
+        haltSeconds: st.haltSeconds,
       });
       prevStopMainS = 0;
-    } else if (i === stops.length - 1) {
+    } else if (i === enabledStops.length - 1) {
       const wL = waypoints[waypoints.length - 1];
       const finalS = totalLength;
       stopArcPositions.push({
@@ -355,6 +360,7 @@ function buildDirectedLeg(
         tz: wL.tz,
         isBay: false,
         isTerminal: st.kind === 'terminal',
+        haltSeconds: st.haltSeconds,
       });
     } else if (st.kind === 'bay') {
       const bay = BUS_BAY_MAP.get(st.id);
@@ -384,6 +390,7 @@ function buildDirectedLeg(
           tz: bay.entryTangent[1],
           isBay: true,
           isTerminal: false,
+          haltSeconds: st.haltSeconds,
           bayDef: bay,
         });
         prevStopMainS = exitS;
@@ -411,6 +418,7 @@ function buildDirectedLeg(
           tz: sample.dz,
           isBay: false,
           isTerminal: st.kind === 'terminal',
+          haltSeconds: st.haltSeconds,
         });
         prevStopMainS = exitS;
       }
@@ -429,11 +437,19 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
   const cached = ROUTE_TRAJECTORY_CACHE.get(key);
   if (cached) return cached;
 
-  const outbound = buildDirectedLeg(route.nodePath, route.stops);
+  const enabledStops = route.stops.filter((s) => s.enabled !== false);
+  const outbound = buildDirectedLeg(route.nodePath, enabledStops);
+
+  if (route.directionMode === 'one-way') {
+    const emptyInbound: DirectedLanePath = { waypoints: [], totalLength: 0, stopArcPositions: [] };
+    const compiled = { outbound, inbound: emptyInbound };
+    ROUTE_TRAJECTORY_CACHE.set(key, compiled);
+    return compiled;
+  }
 
   const revNodes = [...route.nodePath].reverse();
   const revStops: RouteStopRef[] = [];
-  const origRev = [...route.stops].reverse();
+  const origRev = [...enabledStops].reverse();
   for (const st of origRev) {
     if (st.kind === 'terminal') {
       revStops.push(st);
@@ -445,6 +461,8 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
           id: opp.id,
           nodeId: st.nodeId,
           name: opp.name,
+          haltSeconds: st.haltSeconds,
+          enabled: st.enabled,
         });
       }
     }

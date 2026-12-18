@@ -1,22 +1,23 @@
 import * as THREE from 'three';
 import { ROAD_CLASS_SPECS } from '../../store/constants';
-import { BusBayDef, DistrictId } from '../../types/game';
+import { BusBayDef, CustomBusStopSpec, DistrictId } from '../../types/game';
 import { MaterialLibrary } from '../materials/MaterialLibrary';
 import { getBusBayMarkingTexture } from '../materials/PBRTextureForge';
 import { createLabelSprite } from './DistrictBuildings';
-import { Terrain } from './TerrainBuilder';
-import { EDGE_MAP, getEdgeSpline } from './WorldGraph';
+import { Terrain, getRiverCenterX } from './TerrainBuilder';
+import { EDGE_MAP, WORLD_EDGES, getEdgeSpline } from './WorldGraph';
 
-interface BayPlacementSpec {
+export interface BayPlacementSpec {
   id: string;
   name: string;
   edgeId: string;
   side: 1 | -1;
   tCenter: number;
   categoryHint: 'city' | 'intercity' | 'both';
+  isCustom?: boolean;
 }
 
-const BAY_PLACEMENTS: BayPlacementSpec[] = [
+export const BUILTIN_BAY_PLACEMENTS: BayPlacementSpec[] = [
   // Metro City Paired Directional Bays (right-hand curbside for both travel directions)
   { id: 'bay_clk_n_r', name: 'Civic Tower Northbound', edgeId: 'e_clk_n', side: 1, tCenter: 0.48, categoryHint: 'city' },
   { id: 'bay_clk_n_l', name: 'Civic Tower Southbound', edgeId: 'e_clk_n', side: -1, tCenter: 0.52, categoryHint: 'city' },
@@ -60,11 +61,12 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
   const roadSpec = ROAD_CLASS_SPECS[edge.roadClass];
   const { curve, length } = getEdgeSpline(spec.edgeId);
 
-  const uCenter = spec.tCenter;
+  const minMarginU = Math.min(0.42, 36 / Math.max(80, length));
+  const uCenter = Math.max(minMarginU, Math.min(1 - minMarginU, spec.tCenter));
   // Generous 12m entry taper + 22m standing pocket + 12m exit merge = 46m total bay span
   const halfBaySpan = 23 / Math.max(50, length);
-  const uStart = Math.max(0.1, uCenter - halfBaySpan);
-  const uEnd = Math.min(0.9, uCenter + halfBaySpan);
+  const uStart = Math.max(0.08, uCenter - halfBaySpan);
+  const uEnd = Math.min(0.92, uCenter + halfBaySpan);
 
   // Sample spline orientation along travel direction (+1 = edge.from->edge.to, -1 = edge.to->edge.from)
   const travelDir = spec.side;
@@ -126,9 +128,10 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
     name: spec.name,
     edgeId: spec.edgeId,
     side: spec.side,
-    tCenter: spec.tCenter,
+    tCenter: uCenter,
     district: edge.district as DistrictId,
     categoryHint: spec.categoryHint,
+    isCustom: spec.isCustom,
     entryPoint,
     entryTangent: [tx, tz],
     dockPose: { x: dockX, y: pC.y, z: dockZ, yaw: dockYaw },
@@ -139,8 +142,150 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
   };
 }
 
-export const BUS_BAYS: BusBayDef[] = BAY_PLACEMENTS.map(computeBayDef);
+export const BUS_BAYS: BusBayDef[] = BUILTIN_BAY_PLACEMENTS.map(computeBayDef);
 export const BUS_BAY_MAP = new Map<string, BusBayDef>(BUS_BAYS.map((b) => [b.id, b]));
+
+/**
+ * Merges custom / repositioned stop placements with built-in bays in place so all
+ * route compilers, tactical map views, and 3D builders stay synchronized.
+ */
+export function syncBusBays(customSpecs: CustomBusStopSpec[]): void {
+  const overrideMap = new Map<string, CustomBusStopSpec>();
+  const addedSpecs: CustomBusStopSpec[] = [];
+  for (const cs of customSpecs) {
+    if (!EDGE_MAP.has(cs.edgeId)) continue;
+    if (cs.isOverrideForId) {
+      overrideMap.set(cs.isOverrideForId, cs);
+    } else {
+      addedSpecs.push(cs);
+    }
+  }
+
+  const merged: BusBayDef[] = [];
+  for (const base of BUILTIN_BAY_PLACEMENTS) {
+    const ov = overrideMap.get(base.id);
+    if (ov) {
+      merged.push(
+        computeBayDef({
+          id: base.id,
+          name: ov.name || base.name,
+          edgeId: ov.edgeId,
+          side: ov.side,
+          tCenter: ov.tCenter,
+          categoryHint: ov.categoryHint || base.categoryHint,
+          isCustom: true,
+        })
+      );
+    } else {
+      merged.push(computeBayDef(base));
+    }
+  }
+
+  for (const add of addedSpecs) {
+    if (merged.some((b) => b.id === add.id)) continue;
+    merged.push(
+      computeBayDef({
+        id: add.id,
+        name: add.name,
+        edgeId: add.edgeId,
+        side: add.side,
+        tCenter: add.tCenter,
+        categoryHint: add.categoryHint,
+        isCustom: true,
+      })
+    );
+  }
+
+  BUS_BAYS.length = 0;
+  BUS_BAYS.push(...merged);
+  BUS_BAY_MAP.clear();
+  for (const b of merged) BUS_BAY_MAP.set(b.id, b);
+}
+
+export interface RoadStopSnapResult {
+  edgeId: string;
+  side: 1 | -1;
+  tCenter: number;
+  dockPose: { x: number; y: number; z: number; yaw: number };
+  district: DistrictId;
+  valid: boolean;
+  reason?: string;
+}
+
+export function validateBayPlacement(edgeId: string, tCenter: number): { valid: boolean; reason?: string } {
+  const edge = EDGE_MAP.get(edgeId);
+  if (!edge) return { valid: false, reason: 'Road edge not found.' };
+  const { curve, length } = getEdgeSpline(edge.id);
+  if (length < 95) {
+    return { valid: false, reason: 'Road segment too short (< 95 m) to clear intersections by 35 m.' };
+  }
+  const distFromEnd = Math.min(tCenter, 1 - tCenter) * length;
+  if (distFromEnd < 35) {
+    return { valid: false, reason: 'Too close (< 35 m) to intersection.' };
+  }
+  const pt = curve.getPointAt(tCenter);
+  if (edge.isFlyover && pt.y > 0.65) {
+    return { valid: false, reason: 'Cannot place roadside stop on elevated flyover span.' };
+  }
+  if (edge.isBridge && Math.abs(pt.x - getRiverCenterX(pt.z)) < 64) {
+    return { valid: false, reason: 'Cannot place roadside stop on river bridge span.' };
+  }
+  return { valid: true };
+}
+
+export function findClosestNavigableBaySnap(
+  worldX: number,
+  worldZ: number,
+  preferredSide?: 1 | -1
+): RoadStopSnapResult | null {
+  let bestDistSq = Infinity;
+  let bestEdgeId = '';
+  let bestU = 0.5;
+  let bestSide: 1 | -1 = 1;
+
+  for (const edge of WORLD_EDGES) {
+    const { samples, length } = getEdgeSpline(edge.id);
+    if (length < 70) continue;
+    for (let i = 1; i < samples.length - 1; i++) {
+      const sp = samples[i];
+      const dx = worldX - sp.x;
+      const dz = worldZ - sp.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestEdgeId = edge.id;
+        bestU = sp.s / Math.max(1, length);
+        const dotRight = dx * sp.nx + dz * sp.nz;
+        bestSide = preferredSide ?? (dotRight >= 0 ? 1 : -1);
+      }
+    }
+  }
+
+  if (!bestEdgeId || bestDistSq > 95 * 95) return null;
+  const edge = EDGE_MAP.get(bestEdgeId)!;
+  const { length } = getEdgeSpline(bestEdgeId);
+  const minU = Math.min(0.45, 36 / Math.max(80, length));
+  const clampedU = Math.max(minU, Math.min(1 - minU, bestU));
+
+  const tempDef = computeBayDef({
+    id: '__snap_preview',
+    name: 'Snap Preview',
+    edgeId: bestEdgeId,
+    side: bestSide,
+    tCenter: clampedU,
+    categoryHint: 'both',
+  });
+  const check = validateBayPlacement(bestEdgeId, clampedU);
+  return {
+    edgeId: bestEdgeId,
+    side: bestSide,
+    tCenter: clampedU,
+    dockPose: tempDef.dockPose,
+    district: edge.district as DistrictId,
+    valid: check.valid,
+    reason: check.reason,
+  };
+}
 
 export function findOppositeDirectionalBay(bayId: string): BusBayDef | undefined {
   const b = BUS_BAY_MAP.get(bayId);

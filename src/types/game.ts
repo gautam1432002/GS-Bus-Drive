@@ -4,6 +4,8 @@ export type GraphicsQuality = 0 | 1 | 2; // 0: Performance, 1: Balanced, 2: High
 export type BuildingTheme = 0 | 1 | 2; // 0: Urban Metro, 1: Warm Heritage, 2: Glass Tech
 export type RimFinish = 'silver' | 'gunmetal' | 'chrome' | 'gold';
 export type RouteCategory = 'city' | 'intercity';
+export type RouteDirectionMode = 'bidirectional' | 'one-way';
+export type RouteTurnaroundMode = 'terminal' | 'loop-respawn' | 'reverse-at-end';
 export type TransmissionGear = 'D' | 'N' | 'R';
 
 export type DistrictId =
@@ -62,14 +64,25 @@ export interface WorldEdge {
   district: DistrictId;
 }
 
+export interface CustomBusStopSpec {
+  id: string;
+  name: string;
+  edgeId: string;
+  side: 1 | -1;
+  tCenter: number; // 0.1..0.9
+  categoryHint: 'city' | 'intercity' | 'both';
+  isOverrideForId?: string;
+}
+
 export interface BusBayDef {
   id: string;
   name: string;
   edgeId: string;
   side: 1 | -1; // +1 right-hand / -1 left-hand relative to edge direction
-  tCenter: number; // 0.25..0.75 along edge spline
+  tCenter: number; // 0.15..0.85 along edge spline
   district: DistrictId;
   categoryHint: 'city' | 'intercity' | 'both';
+  isCustom?: boolean;
   // Exported exact geometry/poses computed by BusBayBuilder
   entryPoint: [number, number, number];
   entryTangent: [number, number];
@@ -106,12 +119,20 @@ export interface RouteStopRef {
   id: string; // BusBayDef.id or TerminalDef.id
   nodeId: string;
   name: string;
+  haltSeconds?: number;
+  enabled?: boolean;
+  preferredBayId?: string;
 }
 
 export interface RouteDef {
   id: string;
+  routeNumber?: string;
+  name?: string;
   active?: boolean;
   category: RouteCategory;
+  directionMode?: RouteDirectionMode;
+  turnaroundMode?: RouteTurnaroundMode;
+  turnaroundTerminalIds?: string[];
   color: string;
   busModel: number; // index into BUS_ARCHETYPES
   livery?: [string, string, string];
