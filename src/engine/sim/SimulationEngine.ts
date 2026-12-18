@@ -121,6 +121,7 @@ export class SimulationEngine {
   private routeFilter: string | null = null;
   private categoryFilter: 'all' | 'city' | 'intercity' = 'all';
   private timeOfDay: TimeOfDay = 0;
+  private hudTimer = 0;
   private callbacks: SimulationCallbacks;
 
   constructor(callbacks: SimulationCallbacks) {
@@ -262,25 +263,48 @@ export class SimulationEngine {
     const trajectory = compileRouteTrajectory(def);
     const group = new THREE.Group();
 
-    // Subtle colored route ribbon on road
-    if (trajectory.waypoints.length >= 2) {
+    // Flat lofted route ribbon sitting cleanly above road & terrain at exact elevation
+    const wps = trajectory.waypoints;
+    if (wps.length >= 2) {
       const stripMat = new THREE.MeshBasicMaterial({
         color: def.color,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.72,
         depthWrite: false,
+        side: THREE.DoubleSide,
         polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
+        polygonOffsetFactor: -5,
+        polygonOffsetUnits: -5,
       });
-      const pts = trajectory.waypoints.map((w) => new THREE.Vector3(w.x, w.y + 0.085, w.z));
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, Math.min(200, pts.length * 2), 0.7, 4, false),
-        stripMat
-      );
-      tube.scale.y = 0.05;
-      group.add(tube);
+
+      const halfW = 1.05;
+      const positions = new Float32Array(wps.length * 2 * 3);
+      const indices: number[] = [];
+
+      for (let i = 0; i < wps.length; i++) {
+        const w = wps[i];
+        const nx = -w.tz;
+        const nz = w.tx;
+        const y = Terrain.getTerrainHeight(w.x, w.z) + 0.08;
+        const b = i * 6;
+        positions[b] = w.x - nx * halfW;
+        positions[b + 1] = y;
+        positions[b + 2] = w.z - nz * halfW;
+        positions[b + 3] = w.x + nx * halfW;
+        positions[b + 4] = y;
+        positions[b + 5] = w.z + nz * halfW;
+
+        if (i < wps.length - 1) {
+          const v0 = i * 2;
+          indices.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      group.add(new THREE.Mesh(geo, stripMat));
     }
 
     this.rootGroup.add(group);
@@ -375,7 +399,7 @@ export class SimulationEngine {
     const k = snap ? 1 : Math.min(1, dt * 10);
 
     m.position.x += (pose.x - m.position.x) * k;
-    m.position.y = Terrain.getTerrainHeight(m.position.x, m.position.z) + 0.04;
+    m.position.y = Terrain.getTerrainHeight(m.position.x, m.position.z);
     m.position.z += (pose.z - m.position.z) * k;
 
     const targetYaw = Math.atan2(-pose.dx, -pose.dz);
@@ -580,7 +604,12 @@ export class SimulationEngine {
       this.followedBus = this.aiFleet.find((b) => b.rig.root.visible) || null;
     }
 
-    this.emitHudAndMinimap();
+    // Throttle React HUD + Minimap emission to ~10 Hz to prevent 60fps UI re-renders/flicker
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.1;
+      this.emitHudAndMinimap();
+    }
   }
 
   private simTick(
@@ -692,7 +721,7 @@ export class SimulationEngine {
     const wz = pt.z + rz * laneOff;
     const wy = Terrain.getTerrainHeight(wx, wz);
 
-    c.rig.root.position.set(wx, wy + 0.04, wz);
+    c.rig.root.position.set(wx, wy, wz);
     c.rig.root.rotation.y = Math.atan2(-tx, -tz);
     c.wheelSpin -= (c.v * dt) / 0.36;
     c.rig.wheels.forEach((w) => (w.rotation.x = c.wheelSpin));
@@ -951,7 +980,7 @@ export class SimulationEngine {
       p.v *= -0.25;
     }
 
-    p.rig.root.position.set(p.x, p.y + 0.04, p.z);
+    p.rig.root.position.set(p.x, p.y, p.z);
     p.rig.root.rotation.y = p.rotY;
 
     // Stop / Recessed Bay arrival detection

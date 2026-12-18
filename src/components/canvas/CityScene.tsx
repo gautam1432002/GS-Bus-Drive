@@ -45,55 +45,55 @@ interface EnvPreset {
 
 const ENV_PRESETS: Record<TimeOfDay, EnvPreset> = {
   0: {
-    topSky: 0x2e75b8,
-    horizonSky: 0xc8e3f7,
-    sunColor: 0xfff5dc,
-    fogColor: 0xc2def2,
-    hemiSky: 0xdff0ff,
-    hemiGround: 0x56644a,
-    hemiInt: 1.05,
-    sunInt: 1.6,
-    sunDir: [-70, 110, 48],
+    topSky: 0x1c5ea3,
+    horizonSky: 0xbfe0f7,
+    sunColor: 0xfff3d8,
+    fogColor: 0xc5e1f5,
+    hemiSky: 0xcbe5ff,
+    hemiGround: 0x3b4834,
+    hemiInt: 0.68,
+    sunInt: 2.95,
+    sunDir: [-75, 118, 52],
     starInt: 0,
     cloudInt: 1.0,
     windowEmissive: 0,
     lampEmissive: 0,
-    waterDeep: 0x134e78,
-    waterShallow: 0x2e88b5,
+    waterDeep: 0x0f4770,
+    waterShallow: 0x2a86b5,
   },
   1: {
-    topSky: 0x392f5a,
-    horizonSky: 0xf49456,
-    sunColor: 0xff9248,
-    fogColor: 0xe6976a,
-    hemiSky: 0xffd0a0,
-    hemiGround: 0x4b4238,
-    hemiInt: 0.85,
-    sunInt: 1.3,
-    sunDir: [-120, 32, 48],
-    starInt: 0.25,
+    topSky: 0x322654,
+    horizonSky: 0xf48c50,
+    sunColor: 0xff8c42,
+    fogColor: 0xde8b62,
+    hemiSky: 0xc59be8,
+    hemiGround: 0x2c2524,
+    hemiInt: 0.56,
+    sunInt: 2.15,
+    sunDir: [-125, 28, 46],
+    starInt: 0.3,
     cloudInt: 0.9,
-    windowEmissive: 0.65,
-    lampEmissive: 1.2,
-    waterDeep: 0x1c3a5e,
-    waterShallow: 0x4a6f8c,
+    windowEmissive: 1.55,
+    lampEmissive: 2.1,
+    waterDeep: 0x173254,
+    waterShallow: 0x4b6e8c,
   },
   2: {
-    topSky: 0x040814,
-    horizonSky: 0x132042,
-    sunColor: 0x9bb8ff,
-    fogColor: 0x0a1328,
-    hemiSky: 0x7083b8,
-    hemiGround: 0x161a24,
-    hemiInt: 0.44,
-    sunInt: 0.48,
+    topSky: 0x030610,
+    horizonSky: 0x111f3f,
+    sunColor: 0x9fc0ff,
+    fogColor: 0x091226,
+    hemiSky: 0x455c99,
+    hemiGround: 0x0e131d,
+    hemiInt: 0.34,
+    sunInt: 0.85,
     sunDir: [80, 95, -55],
     starInt: 1.0,
     cloudInt: 0.25,
-    windowEmissive: 1.35,
-    lampEmissive: 2.6,
-    waterDeep: 0x081529,
-    waterShallow: 0x123254,
+    windowEmissive: 2.1,
+    lampEmissive: 3.4,
+    waterDeep: 0x061022,
+    waterShallow: 0x102e50,
   },
 };
 
@@ -168,7 +168,12 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
   const graphicsQuality = useConfigStore((s) => s.graphicsQuality);
 
   const lookTargetRef = useRef(new THREE.Vector3(0, 0, 0));
-  const sunOffsetRef = useRef(new THREE.Vector3(-70, 110, 48));
+  const sunOffsetRef = useRef(new THREE.Vector3(-75, 118, 52));
+  const currentWinEmRef = useRef(ENV_PRESETS[timeOfDay].windowEmissive);
+  const shadowLightDirRef = useRef(new THREE.Vector3());
+  const shadowRightRef = useRef(new THREE.Vector3());
+  const shadowUpRef = useRef(new THREE.Vector3());
+  const snappedTargetRef = useRef(new THREE.Vector3());
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const sunRef = useRef<THREE.DirectionalLight>(null);
   const skyMeshRef = useRef<THREE.Mesh>(null);
@@ -273,7 +278,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
     const targetWShal = new THREE.Color(preset.waterShallow);
 
     const animProxy = {
-      winEm: preset.windowEmissive,
+      winEm: currentWinEmRef.current,
       lampEm: worldParts.foliage.streetLampMaterial.emissiveIntensity,
       star: skySetup.uniforms.uStarIntensity.value,
       cloud: skySetup.uniforms.uCloudIntensity.value,
@@ -283,6 +288,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
     };
 
     gsap.to(animProxy, {
+      winEm: preset.windowEmissive,
       lampEm: preset.lampEmissive,
       star: preset.starInt,
       cloud: preset.cloudInt,
@@ -292,7 +298,8 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
       duration: 1.1,
       ease: 'power2.inOut',
       onUpdate: () => {
-        MaterialLibrary.updateAllFacadeThemeOrEmissive(preset.windowEmissive);
+        currentWinEmRef.current = animProxy.winEm;
+        MaterialLibrary.updateAllFacadeThemeOrEmissive(animProxy.winEm);
         worldParts.foliage.streetLampMaterial.emissiveIntensity = animProxy.lampEm;
         skySetup.uniforms.uStarIntensity.value = animProxy.star;
         skySetup.uniforms.uCloudIntensity.value = animProxy.cloud;
@@ -333,7 +340,12 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
   }, [timeOfDay, envMaps, scene, skySetup, worldParts]);
 
   // Shadow quality (High = 4096x4096, Balanced = 2048x2048, Performance = off)
+  // Also enforce single tone mapping pass (composer handles ACES when quality > 0)
   useEffect(() => {
+    gl.toneMapping = graphicsQuality > 0 ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = graphicsQuality > 0 ? 1.0 : 1.04;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+
     if (!sunRef.current) return;
     const sun = sunRef.current;
     sun.castShadow = graphicsQuality > 0;
@@ -345,7 +357,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
         sun.shadow.map = null;
       }
     }
-  }, [graphicsQuality]);
+  }, [gl, graphicsQuality]);
 
   const simEngine = useMemo(() => {
     const store = useGameStore.getState();
@@ -479,9 +491,28 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
       skyMeshRef.current.position.copy(camera.position);
     }
     if (sunRef.current) {
-      sunRef.current.position.copy(lookTargetRef.current).add(sunOffsetRef.current);
-      sunRef.current.target.position.copy(lookTargetRef.current);
-      sunRef.current.target.updateMatrixWorld();
+      const sun = sunRef.current;
+      const mapRes = sun.shadow.mapSize.x || 2048;
+      const texelSize = 190 / mapRes;
+      const dir = shadowLightDirRef.current.copy(sunOffsetRef.current).normalize();
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const right = shadowRightRef.current.crossVectors(worldUp, dir).normalize();
+      const up = shadowUpRef.current.crossVectors(dir, right).normalize();
+
+      const lt = lookTargetRef.current;
+      const projX = Math.round(lt.dot(right) / texelSize) * texelSize;
+      const projY = Math.round(lt.dot(up) / texelSize) * texelSize;
+      const projZ = lt.dot(dir);
+
+      snappedTargetRef.current
+        .set(0, 0, 0)
+        .addScaledVector(right, projX)
+        .addScaledVector(up, projY)
+        .addScaledVector(dir, projZ);
+
+      sun.target.position.copy(snappedTargetRef.current);
+      sun.position.copy(snappedTargetRef.current).add(sunOffsetRef.current);
+      sun.target.updateMatrixWorld();
     }
   });
 
@@ -505,22 +536,22 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
 
   return (
     <>
-      <fog attach="fog" args={[0xc2def2, 260, 1450]} />
-      <hemisphereLight ref={hemiRef} args={[0xdff0ff, 0x56644a, 1.05]} />
+      <fog attach="fog" args={[0xc5e1f5, 340, 1800]} />
+      <hemisphereLight ref={hemiRef} args={[0xcbe5ff, 0x3b4834, 0.68]} />
       <directionalLight
         ref={sunRef}
         castShadow
-        intensity={1.6}
-        color={0xfff5dc}
+        intensity={2.95}
+        color={0xfff3d8}
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
-        shadow-bias={-0.00035}
-        shadow-normalBias={0.32}
-        shadow-camera-left={-145}
-        shadow-camera-right={145}
-        shadow-camera-top={145}
-        shadow-camera-bottom={-145}
-        shadow-camera-far={520}
+        shadow-bias={-0.00025}
+        shadow-normalBias={0.22}
+        shadow-camera-left={-95}
+        shadow-camera-right={95}
+        shadow-camera-top={95}
+        shadow-camera-bottom={-95}
+        shadow-camera-far={440}
       />
 
       <mesh ref={skyMeshRef} material={skySetup.material} renderOrder={-1}>
@@ -544,11 +575,11 @@ export const CityScene: React.FC<InnerProps> = ({ keysRef }) => {
     <Canvas
       shadows={graphicsQuality > 0}
       dpr={dpr}
-      camera={{ position: [0, 60, 140], fov: 56, near: 0.12, far: 3800 }}
+      camera={{ position: [0, 60, 140], fov: 56, near: 0.5, far: 2800 }}
       gl={{
         antialias: true,
-        toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.05,
+        powerPreference: 'high-performance',
+        toneMapping: THREE.NoToneMapping,
       }}
       className="w-full h-full block touch-none"
     >

@@ -5,6 +5,9 @@ import { WORLD_EDGES, WORLD_NODES, getEdgeSpline } from './WorldGraph';
 export function buildIntersections(): THREE.Group {
   const group = new THREE.Group();
   const asphaltMat = MaterialLibrary.getRoadMaterial('urban', 1.5, 1.5);
+  asphaltMat.polygonOffset = true;
+  asphaltMat.polygonOffsetFactor = -1;
+  asphaltMat.polygonOffsetUnits = -1;
   const concreteMat = MaterialLibrary.getConcreteMaterial(1, 1, 0xbdb9ae);
   const zebraMat = new THREE.MeshBasicMaterial({
     color: 0xf4f2ea,
@@ -15,8 +18,8 @@ export function buildIntersections(): THREE.Group {
   const stopBarMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   const bollardMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
   const bollardCapMat = new THREE.MeshStandardMaterial({
@@ -36,8 +39,8 @@ export function buildIntersections(): THREE.Group {
     // Wide bus-scale fillet junction apron (11..15m radius)
     const radius = node.kind === 'signal' ? 14.5 : node.kind === 'terminal' ? 16 : 11.5;
 
-    const apron = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.5, 0.08, 28), asphaltMat);
-    apron.position.set(node.x, node.y + 0.015, node.z); // top at node.y + 0.055
+    const apron = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.5, 0.02, 32), asphaltMat);
+    apron.position.set(node.x, node.y - 0.004, node.z); // top cleanly at node.y + 0.006
     apron.receiveShadow = true;
     group.add(apron);
 
@@ -71,9 +74,9 @@ export function buildIntersections(): THREE.Group {
       const cz = node.z + tz * distFromCenter;
 
       if (edge.hasSidewalk) {
-        // Zebra stripes across approach
+        // Zebra stripes across approach at roadY + 0.045m
         for (let k = -2; k <= 2; k++) {
-          dummy.position.set(cx + nx * k * 2.3, node.y + 0.072, cz + nz * k * 2.3);
+          dummy.position.set(cx + nx * k * 2.3, node.y + 0.045, cz + nz * k * 2.3);
           dummy.rotation.set(-Math.PI / 2, 0, yaw);
           dummy.scale.set(0.95, 2.8, 1);
           dummy.updateMatrix();
@@ -81,11 +84,11 @@ export function buildIntersections(): THREE.Group {
         }
       }
 
-      // Stop bar for signalized junctions
+      // Stop bar for signalized junctions at roadY + 0.045m
       if (node.kind === 'signal') {
         const sx = node.x + tx * (distFromCenter + 2.8) + nx * 3.8;
         const sz = node.z + tz * (distFromCenter + 2.8) + nz * 3.8;
-        dummy.position.set(sx, node.y + 0.075, sz);
+        dummy.position.set(sx, node.y + 0.045, sz);
         dummy.rotation.set(-Math.PI / 2, 0, yaw);
         dummy.scale.set(5.4, 0.45, 1);
         dummy.updateMatrix();
@@ -95,8 +98,8 @@ export function buildIntersections(): THREE.Group {
 
     // Village stone plaza circle
     if (node.kind === 'village') {
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(18, 18.5, 0.06, 24), concreteMat);
-      pad.position.set(node.x, node.y + 0.01, node.z);
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(18, 18.5, 0.02, 28), concreteMat);
+      pad.position.set(node.x, node.y + 0.002, node.z);
       pad.receiveShadow = true;
       group.add(pad);
     }

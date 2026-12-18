@@ -37,6 +37,9 @@ function finalizeTex(
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 8;
   tex.colorSpace = isAlbedo ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.userData = { shared: true };
@@ -61,54 +64,54 @@ export function getAsphaltTextures(variant: 'urban' | 'highway'): PBRTextureSet 
   const bCtx = bump.getContext('2d')!;
   const rCtx = rough.getContext('2d')!;
 
-  const baseTone = variant === 'urban' ? 46 : 40;
-  aCtx.fillStyle = `rgb(${baseTone},${baseTone + 2},${baseTone + 5})`;
+  const baseTone = variant === 'urban' ? 42 : 36;
+  aCtx.fillStyle = `rgb(${baseTone},${baseTone + 2},${baseTone + 6})`;
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = 'rgb(128,128,128)';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(225,225,225)'; // ~0.88 roughness base
+  rCtx.fillStyle = 'rgb(228,228,228)'; // ~0.89 roughness base
   rCtx.fillRect(0, 0, size, size);
 
   // Subtle dual tire-wear tracks (normalized across U)
   for (const cx of [size * 0.28, size * 0.72]) {
-    const gradA = aCtx.createLinearGradient(cx - 52, 0, cx + 52, 0);
+    const gradA = aCtx.createLinearGradient(cx - 56, 0, cx + 56, 0);
     gradA.addColorStop(0, 'rgba(0,0,0,0)');
-    gradA.addColorStop(0.5, 'rgba(18,20,24,0.22)');
+    gradA.addColorStop(0.5, 'rgba(14,16,20,0.34)');
     gradA.addColorStop(1, 'rgba(0,0,0,0)');
     aCtx.fillStyle = gradA;
-    aCtx.fillRect(cx - 52, 0, 104, size);
+    aCtx.fillRect(cx - 56, 0, 112, size);
 
-    const gradR = rCtx.createLinearGradient(cx - 52, 0, cx + 52, 0);
+    const gradR = rCtx.createLinearGradient(cx - 56, 0, cx + 56, 0);
     gradR.addColorStop(0, 'rgba(190,190,190,0)');
-    gradR.addColorStop(0.5, 'rgba(175,175,175,0.65)'); // slightly polished tire path
+    gradR.addColorStop(0.5, 'rgba(166,166,166,0.68)'); // slightly polished tire path
     gradR.addColorStop(1, 'rgba(190,190,190,0)');
     rCtx.fillStyle = gradR;
-    rCtx.fillRect(cx - 52, 0, 104, size);
+    rCtx.fillRect(cx - 56, 0, 112, size);
   }
 
-  // Fine mineral aggregate grain
-  for (let i = 0; i < 16000; i++) {
+  // Fine mineral aggregate grain (soft non-moire amplitude)
+  for (let i = 0; i < 14000; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const s = 1 + rand() * 1.8;
-    const delta = Math.floor((rand() - 0.5) * 28);
-    const v = Math.max(20, Math.min(85, baseTone + delta));
+    const s = 1.6 + rand() * 2.2;
+    const delta = Math.floor((rand() - 0.5) * 18);
+    const v = Math.max(22, Math.min(72, baseTone + delta));
     aCtx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
     aCtx.fillRect(x, y, s, s);
 
-    const bv = 100 + Math.floor(rand() * 60);
+    const bv = 112 + Math.floor(rand() * 34);
     bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
     bCtx.fillRect(x, y, s, s);
   }
 
-  // Subtle tar expansion seams
-  aCtx.strokeStyle = 'rgba(20,22,26,0.45)';
-  aCtx.lineWidth = 2;
-  for (let s = 0; s < 4; s++) {
+  // Soft tar expansion seams (anti-moire width)
+  aCtx.strokeStyle = 'rgba(16,18,22,0.28)';
+  aCtx.lineWidth = 3.5;
+  for (let s = 0; s < 3; s++) {
     const y0 = rand() * size;
     aCtx.beginPath();
     aCtx.moveTo(0, y0);
-    aCtx.bezierCurveTo(size * 0.33, y0 + (rand() - 0.5) * 18, size * 0.66, y0 + (rand() - 0.5) * 18, size, y0);
+    aCtx.bezierCurveTo(size * 0.33, y0 + (rand() - 0.5) * 16, size * 0.66, y0 + (rand() - 0.5) * 16, size, y0);
     aCtx.stroke();
   }
 
@@ -139,27 +142,27 @@ export function getConcreteTextures(): PBRTextureSet {
   const bCtx = bump.getContext('2d')!;
   const rCtx = rough.getContext('2d')!;
 
-  aCtx.fillStyle = '#bab6ad';
+  aCtx.fillStyle = '#c4bdb0';
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = 'rgb(138,138,138)';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(218,218,218)';
+  rCtx.fillStyle = 'rgb(220,220,220)';
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle slab grid
-  const step = 64;
+  // Warm cast slab grid (wider slabs to avoid distance shimmering)
+  const step = 128;
   for (let gx = 0; gx < size; gx += step) {
     for (let gy = 0; gy < size; gy += step) {
-      const shade = Math.floor((rand() - 0.5) * 12);
-      aCtx.fillStyle = `rgb(${184 + shade},${180 + shade},${171 + shade})`;
-      aCtx.fillRect(gx + 1, gy + 1, step - 2, step - 2);
+      const shade = Math.floor((rand() - 0.5) * 10);
+      aCtx.fillStyle = `rgb(${196 + shade},${190 + shade},${178 + shade})`;
+      aCtx.fillRect(gx + 2, gy + 2, step - 4, step - 4);
     }
   }
 
-  aCtx.strokeStyle = 'rgba(110,108,102,0.55)';
-  bCtx.strokeStyle = 'rgb(70,70,70)';
-  aCtx.lineWidth = 2;
-  bCtx.lineWidth = 2;
+  aCtx.strokeStyle = 'rgba(116,110,100,0.34)';
+  bCtx.strokeStyle = 'rgb(88,88,88)';
+  aCtx.lineWidth = 3;
+  bCtx.lineWidth = 3;
   for (let i = 0; i <= size; i += step) {
     aCtx.beginPath();
     aCtx.moveTo(i, 0);
@@ -339,20 +342,20 @@ export function getTerrainDetailTexture(): THREE.CanvasTexture {
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d')!;
 
-  ctx.fillStyle = '#c8d6bf';
+  ctx.fillStyle = '#9db48c';
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 18000; i++) {
+  for (let i = 0; i < 16000; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 1 + rand() * 3;
+    const r = 2 + rand() * 3.5;
     const roll = rand();
     ctx.fillStyle =
       roll < 0.45
-        ? 'rgba(130,160,115,0.22)'
+        ? 'rgba(84,116,70,0.28)'
         : roll < 0.8
-        ? 'rgba(170,188,145,0.2)'
-        : 'rgba(145,134,110,0.18)';
+        ? 'rgba(146,168,118,0.24)'
+        : 'rgba(118,108,86,0.22)';
     ctx.fillRect(x, y, r, r);
   }
 

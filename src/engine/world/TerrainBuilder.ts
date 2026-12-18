@@ -26,21 +26,63 @@ export function getRiverCenterX(z: number): number {
 
 export const PARK_LAKE_CENTER = { x: -240, z: 210, rx: 115, rz: 82 };
 
+const CELL_SIZE = 120;
+
 class TerrainSystem {
   private capsules: FlattenCapsule[] = [];
   private discs: FlattenDisc[] = [];
+  private capGrid = new Map<string, FlattenCapsule[]>();
+  private discGrid = new Map<string, FlattenDisc[]>();
 
   public resetGrading(): void {
     this.capsules = [];
     this.discs = [];
+    this.capGrid.clear();
+    this.discGrid.clear();
+  }
+
+  private insertIntoGrid<T>(grid: Map<string, T[]>, minX: number, maxX: number, minZ: number, maxZ: number, item: T) {
+    const cx0 = Math.floor(minX / CELL_SIZE);
+    const cx1 = Math.floor(maxX / CELL_SIZE);
+    const cz0 = Math.floor(minZ / CELL_SIZE);
+    const cz1 = Math.floor(maxZ / CELL_SIZE);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const key = `${cx},${cz}`;
+        let arr = grid.get(key);
+        if (!arr) {
+          arr = [];
+          grid.set(key, arr);
+        }
+        arr.push(item);
+      }
+    }
   }
 
   public addCapsule(cap: FlattenCapsule): void {
     this.capsules.push(cap);
+    const pad = cap.halfWidth + cap.blendWidth;
+    this.insertIntoGrid(
+      this.capGrid,
+      Math.min(cap.ax, cap.bx) - pad,
+      Math.max(cap.ax, cap.bx) + pad,
+      Math.min(cap.az, cap.bz) - pad,
+      Math.max(cap.az, cap.bz) + pad,
+      cap
+    );
   }
 
   public addDisc(disc: FlattenDisc): void {
     this.discs.push(disc);
+    const pad = disc.radius + disc.blendWidth;
+    this.insertIntoGrid(
+      this.discGrid,
+      disc.x - pad,
+      disc.x + pad,
+      disc.z - pad,
+      disc.z + pad,
+      disc
+    );
   }
 
   /**
@@ -49,30 +91,31 @@ class TerrainSystem {
   public getNaturalHeight(x: number, z: number): number {
     const radial = Math.hypot(x, z);
 
-    // River channel depression
     const riverDx = Math.abs(x - getRiverCenterX(z));
-    if (riverDx < 42) {
-      const t = Math.max(0, 1 - riverDx / 42);
+    if (riverDx < 44) {
+      const t = Math.max(0, 1 - riverDx / 44);
       const bank = THREE.MathUtils.smoothstep(t, 0, 1);
-      return -2.4 * bank;
+      return -3.5 * bank;
     }
 
-    // Central Park Lake basin
-    const lakeD = Math.hypot((x - PARK_LAKE_CENTER.x) / PARK_LAKE_CENTER.rx, (z - PARK_LAKE_CENTER.z) / PARK_LAKE_CENTER.rz);
-    if (lakeD < 1.15) {
-      const bank = 1 - THREE.MathUtils.smoothstep(lakeD, 0.72, 1.15);
-      return -1.8 * bank;
+    const lakeD = Math.hypot(
+      (x - PARK_LAKE_CENTER.x) / PARK_LAKE_CENTER.rx,
+      (z - PARK_LAKE_CENTER.z) / PARK_LAKE_CENTER.rz
+    );
+    if (lakeD < 1.18) {
+      const bank = 1 - THREE.MathUtils.smoothstep(lakeD, 0.72, 1.18);
+      return -2.8 * bank;
     }
 
-    // Level metropolitan basin (~1600m x 1400m)
-    const metroMask = Math.max(0, Math.min(1, (Math.max(Math.abs(x) / 800, Math.abs(z) / 700) - 0.92) / 0.28));
+    const metroMask = Math.max(
+      0,
+      Math.min(1, (Math.max(Math.abs(x) / 800, Math.abs(z) / 700) - 0.92) / 0.28)
+    );
 
-    // Gently undulating suburban/regional hills (2m..22m)
     const hills =
       (Math.sin(x * 0.0042) * Math.cos(z * 0.0038) + 1.0) * 6.5 +
       (Math.sin(x * 0.009 + 1.2) * Math.sin(z * 0.0075) + 1.0) * 3.8;
 
-    // Soft scenic perimeter ridges (30m..75m) framing the horizon
     const rimT = THREE.MathUtils.smoothstep(radial, 1320, 1780);
     const ridges =
       rimT *
@@ -84,52 +127,70 @@ class TerrainSystem {
   }
 
   /**
-   * Returns exact ground height including smooth flattening under roads, squares, terminals & villages.
+   * O(1) spatial-hashed terrain height query with smooth road/node corridor grading.
    */
-  public getTerrainHeight(x: number, z: number): number {
+  public getTerrainHeightWithWeight(x: number, z: number): { height: number; gradedWeight: number } {
     const nat = this.getNaturalHeight(x, z);
+    const key = `${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`;
+
     let bestWeight = 0;
     let bestTarget = nat;
 
-    for (let i = 0; i < this.discs.length; i++) {
-      const d = this.discs[i];
-      const dist = Math.hypot(x - d.x, z - d.z);
-      const outer = d.radius + d.blendWidth;
-      if (dist < outer) {
-        const w = dist <= d.radius ? 1 : 1 - THREE.MathUtils.smoothstep(dist, d.radius, outer);
-        if (w > bestWeight) {
-          bestWeight = w;
-          bestTarget = d.targetY;
-          if (w >= 0.999) return bestTarget;
+    const localDiscs = this.discGrid.get(key);
+    if (localDiscs) {
+      for (let i = 0; i < localDiscs.length; i++) {
+        const d = localDiscs[i];
+        const dist = Math.hypot(x - d.x, z - d.z);
+        const outer = d.radius + d.blendWidth;
+        if (dist < outer) {
+          const w = dist <= d.radius ? 1 : 1 - THREE.MathUtils.smoothstep(dist, d.radius, outer);
+          if (w > bestWeight) {
+            bestWeight = w;
+            bestTarget = d.targetY;
+            if (w >= 0.999) return { height: bestTarget, gradedWeight: 1 };
+          }
         }
       }
     }
 
-    for (let i = 0; i < this.capsules.length; i++) {
-      const c = this.capsules[i];
-      const abx = c.bx - c.ax;
-      const abz = c.bz - c.az;
-      const lenSq = abx * abx + abz * abz;
-      const t = lenSq > 0.001 ? Math.max(0, Math.min(1, ((x - c.ax) * abx + (z - c.az) * abz) / lenSq)) : 0;
-      const px = c.ax + abx * t;
-      const pz = c.az + abz * t;
-      const dist = Math.hypot(x - px, z - pz);
-      const outer = c.halfWidth + c.blendWidth;
-      if (dist < outer) {
-        const w = dist <= c.halfWidth ? 1 : 1 - THREE.MathUtils.smoothstep(dist, c.halfWidth, outer);
-        if (w > bestWeight) {
-          bestWeight = w;
-          bestTarget = c.targetY;
-          if (w >= 0.999) return bestTarget;
+    const localCaps = this.capGrid.get(key);
+    if (localCaps) {
+      for (let i = 0; i < localCaps.length; i++) {
+        const c = localCaps[i];
+        const abx = c.bx - c.ax;
+        const abz = c.bz - c.az;
+        const lenSq = abx * abx + abz * abz;
+        const t =
+          lenSq > 0.001
+            ? Math.max(0, Math.min(1, ((x - c.ax) * abx + (z - c.az) * abz) / lenSq))
+            : 0;
+        const px = c.ax + abx * t;
+        const pz = c.az + abz * t;
+        const dist = Math.hypot(x - px, z - pz);
+        const outer = c.halfWidth + c.blendWidth;
+        if (dist < outer) {
+          const w = dist <= c.halfWidth ? 1 : 1 - THREE.MathUtils.smoothstep(dist, c.halfWidth, outer);
+          if (w > bestWeight) {
+            bestWeight = w;
+            bestTarget = c.targetY;
+            if (w >= 0.999) return { height: bestTarget, gradedWeight: 1 };
+          }
         }
       }
     }
 
-    return THREE.MathUtils.lerp(nat, bestTarget, bestWeight);
+    return {
+      height: THREE.MathUtils.lerp(nat, bestTarget, bestWeight),
+      gradedWeight: bestWeight,
+    };
+  }
+
+  public getTerrainHeight(x: number, z: number): number {
+    return this.getTerrainHeightWithWeight(x, z).height;
   }
 
   public buildTerrainMesh(): THREE.Mesh {
-    const segs = 200;
+    const segs = 180;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -140,26 +201,26 @@ class TerrainSystem {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      let y = this.getTerrainHeight(x, z);
+      const { height, gradedWeight } = this.getTerrainHeightWithWeight(x, z);
+      let y = height;
 
-      // Keep terrain slightly below road surfaces inside metro/flattened corridors so zero z-fighting occurs
+      // Grade visual terrain cleanly -0.35m underneath road corridors & plazas to guarantee zero poke-through
       const riverDx = Math.abs(x - getRiverCenterX(z));
-      if (riverDx >= 42) {
-        y -= 0.08;
+      if (riverDx >= 42 && gradedWeight > 0.01) {
+        y -= 0.35 * gradedWeight;
       }
       pos.setY(i, y);
 
-      // Multi-biome vertex color blending (grassland, soil, rock ridges, sandy river bank)
-      if (y < -0.3) {
-        col.setHex(0x8e846c); // sandy/silty riverbed & bank
+      if (y < -0.45) {
+        col.setHex(0x8c8168);
       } else if (y < 4) {
-        col.setHex(0x557e44); // lush basin grass
+        col.setHex(0x4b743c);
       } else if (y < 20) {
         const t = (y - 4) / 16;
-        col.setHex(0x557e44).lerp(new THREE.Color(0x6b8348), t);
+        col.setHex(0x4b743c).lerp(new THREE.Color(0x617a40), t);
       } else {
         const t = Math.min(1, (y - 20) / 38);
-        col.setHex(0x6b8348).lerp(new THREE.Color(0x6e6a61), t); // rocky ridge slopes
+        col.setHex(0x617a40).lerp(new THREE.Color(0x666259), t);
       }
 
       colors[i * 3] = col.r;

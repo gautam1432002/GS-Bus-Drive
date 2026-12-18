@@ -39,7 +39,8 @@ export function buildFoliageAndProps(timeOfDay: TimeOfDay): FoliagePropsResult {
   const streetLampMaterial = new THREE.MeshStandardMaterial({
     color: 0xcbd5e1,
     emissive: new THREE.Color(0xffe0a3),
-    emissiveIntensity: timeOfDay === 2 ? 2.5 : timeOfDay === 1 ? 1.1 : 0.0,
+    emissiveIntensity: timeOfDay === 2 ? 2.8 : timeOfDay === 1 ? 1.4 : 0.0,
+    toneMapped: false,
   });
 
   // Collect road samples for exclusion & streetlights

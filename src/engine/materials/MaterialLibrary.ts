@@ -118,12 +118,12 @@ class MaterialLibraryService {
   createAutomotivePaint(hex: string): THREE.MeshPhysicalMaterial {
     return new THREE.MeshPhysicalMaterial({
       color: hex,
-      roughness: 0.24,
-      metalness: 0.28,
+      roughness: 0.22,
+      metalness: 0.26,
       clearcoat: 1.0,
       clearcoatRoughness: 0.08,
-      reflectivity: 0.9,
-      envMapIntensity: 1.35,
+      reflectivity: 0.92,
+      envMapIntensity: 1.45,
     });
   }
 
@@ -154,7 +154,7 @@ class MaterialLibraryService {
     let mat = this.sharedCache.get(key) as THREE.MeshStandardMaterial | undefined;
     if (!mat) {
       mat = new THREE.MeshStandardMaterial({
-        color: 0x16191d,
+        color: 0x141619,
         roughness: 0.9,
         metalness: 0.04,
       });

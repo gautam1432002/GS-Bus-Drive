@@ -23,7 +23,7 @@ import { useConfigStore } from '../../store/useConfigStore';
 import { useGameStore } from '../../store/useGameStore';
 import { BUS_BAYS } from '../../engine/world/BusBayBuilder';
 import { PARK_LAKE_CENTER, getRiverCenterX } from '../../engine/world/TerrainBuilder';
-import { NODE_MAP, WORLD_EDGES, WORLD_NODES, getEdgeSpline } from '../../engine/world/WorldGraph';
+import { NODE_MAP, WORLD_EDGES, WORLD_NODES, findEdgeBetween, getEdgeSpline } from '../../engine/world/WorldGraph';
 import { SoundEngine } from '../../engine/audio/SoundEngine';
 
 interface GameHudProps {
@@ -128,19 +128,33 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
       }
     }
 
-    // Active Routes
+    // Active Routes along actual curved road splines
     routes.forEach((r) => {
       if (routeFilter && routeFilter !== r.id) return;
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return;
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      r.nodePath.forEach((nid, i) => {
-        const n = NODE_MAP.get(nid);
-        if (!n) return;
-        if (i === 0) ctx.moveTo(px(n.x), pz(n.z));
-        else ctx.lineTo(px(n.x), pz(n.z));
-      });
+      let started = false;
+      for (let i = 0; i < r.nodePath.length - 1; i++) {
+        const pair = findEdgeBetween(r.nodePath[i], r.nodePath[i + 1]);
+        if (pair) {
+          const sp = getEdgeSpline(pair.edge.id).samples;
+          const ordered = pair.forward ? sp : [...sp].reverse();
+          for (const pt of ordered) {
+            if (!started) {
+              ctx.moveTo(px(pt.x), pz(pt.z));
+              started = true;
+            } else {
+              ctx.lineTo(px(pt.x), pz(pt.z));
+            }
+          }
+        } else {
+          const n = NODE_MAP.get(r.nodePath[i + 1]);
+          if (n) ctx.lineTo(px(n.x), pz(n.z));
+        }
+      }
       ctx.stroke();
     });
 

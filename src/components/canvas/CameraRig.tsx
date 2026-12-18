@@ -371,6 +371,8 @@ export const CameraRig: React.FC<CameraRigProps> = ({ getTargetBus, keysRef, loo
     camera.lookAt(currentLook.current);
 
     if (persp.isPerspectiveCamera) {
+      const targetNear = mode === 2 ? 0.35 : 0.5;
+      if (Math.abs(persp.near - targetNear) > 0.001) persp.near = targetNear;
       persp.fov += (fov - persp.fov) * (1 - Math.exp(-5 * dt));
       persp.updateProjectionMatrix();
     }

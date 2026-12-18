@@ -440,7 +440,18 @@ export const CommandCentre: React.FC = () => {
                       style={{ borderLeftColor: r.color, borderLeftWidth: '5px' }}
                       className="bg-slate-950/75 border border-white/10 rounded-xl p-3"
                     >
-                      <div className="font-bold text-sm text-white">{r.id}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-bold text-sm text-white">{r.id}</div>
+                        <span
+                          className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                            r.category === 'city'
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
+                              : 'bg-purple-500/20 text-purple-300 border border-purple-400/30'
+                          }`}
+                        >
+                          {r.category === 'city' ? 'City 12m' : 'Intercity Mini'}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-slate-400">
                         {r.stops[0]?.name} ⇄ {r.stops[r.stops.length - 1]?.name} · {r.stops.length} stops
                       </div>
@@ -915,6 +926,7 @@ export const CommandCentre: React.FC = () => {
               editedRoute={tab === 'city' || tab === 'intercity' ? edited : undefined}
               onSelectStop={tab === 'city' || tab === 'intercity' ? handleSelectStopOnMap : undefined}
               highlightedTerminalId={tab === 'world' ? selectedTerminalId : null}
+              activeCategory={tab === 'city' ? 'city' : tab === 'intercity' ? 'intercity' : undefined}
             />
           )}
         </div>

@@ -16,22 +16,13 @@ import {
 } from '../types/game';
 import { CAMERA_MODES } from './constants';
 
-const ROUTES_STORAGE_KEY = 'ags_bus_v2_routes';
+const ROUTES_STORAGE_KEY = 'ags_bus_v2_routes_r3';
 
-function buildRouteFromStops(
-  partial: Omit<RouteDef, 'nodePath'>
+function buildRouteFromNodeSequence(
+  partial: Omit<RouteDef, 'nodePath'>,
+  nodePath: string[]
 ): RouteDef {
-  const fullNodes: string[] = [];
-  for (let i = 0; i < partial.stops.length - 1; i++) {
-    const a = partial.stops[i].nodeId;
-    const b = partial.stops[i + 1].nodeId;
-    const seg = findGraphPath(a, b);
-    if (seg && seg.nodeIds.length > 0) {
-      if (fullNodes.length === 0) fullNodes.push(...seg.nodeIds);
-      else fullNodes.push(...seg.nodeIds.slice(1));
-    }
-  }
-  return { ...partial, nodePath: fullNodes };
+  return { ...partial, nodePath };
 }
 
 function stopFromTerminal(termId: string): RouteStopRef {
@@ -50,131 +41,190 @@ function stopFromBay(bayId: string, fallbackNodeId: string): RouteStopRef {
 }
 
 export const DEFAULT_V2_ROUTES: RouteDef[] = [
-  // Category 1: City Bus Services (Full-size 12m/12.5m City Buses)
-  buildRouteFromStops({
-    id: 'C1 Metro Central',
-    category: 'city',
-    color: '#22c55e',
-    busModel: 0,
-    speed: 15,
-    fromTerminalId: 'west',
-    toTerminalId: 'east',
-    stops: [
-      stopFromTerminal('west'),
-      stopFromBay('bay_res_r', 'sq_market'),
-      stopFromBay('bay_clk_mkt_l', 'sq_clock'),
-      stopFromBay('bay_ind_r', 'sig_east_ind'),
-      stopFromTerminal('east'),
-    ],
-    turnaroundWait: 8,
-    fleetStart: 2,
-    fleetEnd: 2,
-    dispatchFreq: 14,
-    haltDuration: 5,
-  }),
-  buildRouteFromStops({
-    id: 'C2 Tech & Park Express',
-    category: 'city',
-    color: '#0ea5e9',
-    busModel: 1,
-    speed: 17,
-    fromTerminalId: 'north',
-    toTerminalId: 'south',
-    stops: [
-      stopFromTerminal('north'),
-      stopFromBay('bay_tech_riv', 'sq_tech'),
-      stopFromBay('bay_clk_n_l', 'sq_clock'),
-      stopFromBay('bay_clk_s_r', 'sig_south_core'),
-      stopFromTerminal('south'),
-    ],
-    turnaroundWait: 8,
-    fleetStart: 2,
-    fleetEnd: 1,
-    dispatchFreq: 15,
-    haltDuration: 5,
-  }),
-  buildRouteFromStops({
-    id: 'C3 Lakeside & Civic Line',
-    category: 'city',
-    color: '#f59e0b',
-    busModel: 0,
-    speed: 14,
-    fromTerminalId: 'south',
-    toTerminalId: 'north',
-    stops: [
-      stopFromTerminal('south'),
-      stopFromBay('bay_sub_r', 'sig_west_park'),
-      stopFromBay('bay_park_r', 'loc_park_e'),
-      stopFromBay('bay_hosp_r', 'sq_market'),
-      stopFromBay('bay_clk_n_r', 'sig_north_core'),
-      stopFromTerminal('north'),
-    ],
-    turnaroundWait: 8,
-    fleetStart: 1,
-    fleetEnd: 2,
-    dispatchFreq: 16,
-    haltDuration: 5,
-  }),
+  // Category 1: City Bus Services (Full-size 12m–12.5m Metro Fleet)
+  buildRouteFromNodeSequence(
+    {
+      id: 'C1 Metro Central',
+      category: 'city',
+      color: '#22c55e',
+      busModel: 0,
+      speed: 15,
+      fromTerminalId: 'west',
+      toTerminalId: 'east',
+      stops: [
+        stopFromTerminal('west'),
+        stopFromBay('bay_clk_mkt_l', 'sq_clock'),
+        stopFromBay('bay_ind_r', 'sig_east_ind'),
+        stopFromTerminal('east'),
+      ],
+      turnaroundWait: 8,
+      fleetStart: 2,
+      fleetEnd: 2,
+      dispatchFreq: 14,
+      haltDuration: 5,
+    },
+    ['term_west', 'sig_nw_res', 'sq_market', 'sq_clock', 'sq_river', 'sig_east_ind', 'term_east']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'C2 Tech & Park Express',
+      category: 'city',
+      color: '#0ea5e9',
+      busModel: 1,
+      speed: 17,
+      fromTerminalId: 'north',
+      toTerminalId: 'south',
+      stops: [
+        stopFromTerminal('north'),
+        stopFromBay('bay_tech_riv', 'sq_river'),
+        stopFromBay('bay_clk_s_r', 'sig_south_core'),
+        stopFromTerminal('south'),
+      ],
+      turnaroundWait: 8,
+      fleetStart: 2,
+      fleetEnd: 1,
+      dispatchFreq: 15,
+      haltDuration: 5,
+    },
+    ['term_north', 'sig_north_core', 'sq_tech', 'sq_river', 'sq_clock', 'sig_south_core', 'term_south']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'C3 Lakeside & Civic Line',
+      category: 'city',
+      color: '#f59e0b',
+      busModel: 0,
+      speed: 14,
+      fromTerminalId: 'south',
+      toTerminalId: 'north',
+      stops: [
+        stopFromTerminal('south'),
+        stopFromBay('bay_park_l', 'sig_west_park'),
+        stopFromBay('bay_clk_n_r', 'sig_north_core'),
+        stopFromTerminal('north'),
+      ],
+      turnaroundWait: 8,
+      fleetStart: 1,
+      fleetEnd: 2,
+      dispatchFreq: 16,
+      haltDuration: 5,
+    },
+    ['term_south', 'sig_south_core', 'loc_park_e', 'sig_west_park', 'sq_market', 'sq_clock', 'sig_north_core', 'term_north']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'C4 Suburban & Stadium Ring',
+      category: 'city',
+      color: '#10b981',
+      busModel: 1,
+      speed: 16,
+      fromTerminalId: 'west',
+      toTerminalId: 'east',
+      stops: [
+        stopFromTerminal('west'),
+        stopFromBay('bay_sub_r', 'sig_sw_sub'),
+        stopFromBay('bay_sw_sub', 'sig_south_core'),
+        stopFromTerminal('east'),
+      ],
+      turnaroundWait: 8,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 16,
+      haltDuration: 5,
+    },
+    ['term_west', 'loc_res_w', 'sig_west_park', 'sig_sw_sub', 'sig_south_core', 'loc_ind_s', 'sig_east_ind', 'term_east']
+  ),
 
-  // Category 2: Intercity Mini-Bus Services (7.2m / 8m Regional Mini-Buses)
-  buildRouteFromStops({
-    id: 'IC-10 Greenvale Valley',
-    category: 'intercity',
-    color: '#a855f7',
-    busModel: 2,
-    speed: 21,
-    fromTerminalId: 'west',
-    toTerminalId: 'north',
-    stops: [
-      stopFromTerminal('west'),
-      stopFromBay('bay_rb_main', 'vil_riverbend'),
-      stopFromBay('bay_gv_main', 'vil_greenvale'),
-      stopFromTerminal('north'),
-    ],
-    turnaroundWait: 10,
-    fleetStart: 1,
-    fleetEnd: 1,
-    dispatchFreq: 18,
-    haltDuration: 6,
-  }),
-  buildRouteFromStops({
-    id: 'IC-20 Hillcrest Highlands',
-    category: 'intercity',
-    color: '#ec4899',
-    busModel: 3,
-    speed: 22,
-    fromTerminalId: 'north',
-    toTerminalId: 'east',
-    stops: [
-      stopFromTerminal('north'),
-      stopFromBay('bay_hc_main', 'vil_hillcrest'),
-      stopFromTerminal('east'),
-    ],
-    turnaroundWait: 10,
-    fleetStart: 1,
-    fleetEnd: 1,
-    dispatchFreq: 18,
-    haltDuration: 6,
-  }),
-  buildRouteFromStops({
-    id: 'IC-30 Meadowbrook Express',
-    category: 'intercity',
-    color: '#14b8a6',
-    busModel: 3,
-    speed: 21,
-    fromTerminalId: 'south',
-    toTerminalId: 'east',
-    stops: [
-      stopFromTerminal('south'),
-      stopFromBay('bay_mb_main', 'vil_meadowbrook'),
-      stopFromTerminal('east'),
-    ],
-    turnaroundWait: 10,
-    fleetStart: 1,
-    fleetEnd: 1,
-    dispatchFreq: 18,
-    haltDuration: 6,
-  }),
+  // Category 2: Intercity Mini-Bus Services (7.2m–8m Regional & Village Lines)
+  buildRouteFromNodeSequence(
+    {
+      id: 'IC-10 Greenvale Valley',
+      category: 'intercity',
+      color: '#a855f7',
+      busModel: 2,
+      speed: 21,
+      fromTerminalId: 'west',
+      toTerminalId: 'north',
+      stops: [
+        stopFromTerminal('west'),
+        stopFromBay('bay_rb_main', 'vil_riverbend'),
+        stopFromBay('bay_gv_north', 'vil_greenvale'),
+        stopFromTerminal('north'),
+      ],
+      turnaroundWait: 10,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 18,
+      haltDuration: 6,
+    },
+    ['term_west', 'vil_riverbend', 'vil_greenvale', 'term_north']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'IC-20 Hillcrest Highlands',
+      category: 'intercity',
+      color: '#ec4899',
+      busModel: 3,
+      speed: 22,
+      fromTerminalId: 'north',
+      toTerminalId: 'east',
+      stops: [
+        stopFromTerminal('north'),
+        stopFromBay('bay_hc_main', 'vil_hillcrest'),
+        stopFromTerminal('east'),
+      ],
+      turnaroundWait: 10,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 18,
+      haltDuration: 6,
+    },
+    ['term_north', 'bp_ne', 'vil_hillcrest', 'term_east']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'IC-30 Meadowbrook Express',
+      category: 'intercity',
+      color: '#14b8a6',
+      busModel: 3,
+      speed: 21,
+      fromTerminalId: 'south',
+      toTerminalId: 'east',
+      stops: [
+        stopFromTerminal('south'),
+        stopFromBay('bay_mb_south', 'vil_meadowbrook'),
+        stopFromTerminal('east'),
+      ],
+      turnaroundWait: 10,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 18,
+      haltDuration: 6,
+    },
+    ['term_south', 'vil_meadowbrook', 'bp_se', 'term_east']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'IC-40 Northern Ridge Link',
+      category: 'intercity',
+      color: '#f97316',
+      busModel: 2,
+      speed: 22,
+      fromTerminalId: 'west',
+      toTerminalId: 'north',
+      stops: [
+        stopFromTerminal('west'),
+        stopFromBay('bay_gv_main', 'vil_greenvale'),
+        stopFromTerminal('north'),
+      ],
+      turnaroundWait: 10,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 20,
+      haltDuration: 6,
+    },
+    ['term_west', 'bp_nw', 'vil_greenvale', 'term_north']
+  ),
 ];
 
 function loadRoutes(): RouteDef[] {

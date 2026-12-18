@@ -31,12 +31,15 @@ const BAY_PLACEMENTS: BayPlacementSpec[] = [
   { id: 'bay_res_r', name: 'Oakwood Residences', edgeId: 'e_mkt_nw', side: 1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_ind_r', name: 'Logistics Hub East', edgeId: 'e_riv_eind', side: 1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_sub_r', name: 'Westfield High School', edgeId: 'e_wp_sw', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_sw_sub', name: 'Suburban Belt Arcade', edgeId: 'e_sw_sc', side: 1, tCenter: 0.5, categoryHint: 'city' },
 
   // Regional & Village Bays (for Intercity Mini-Buses)
   { id: 'bay_gv_main', name: 'Greenvale Village Square', edgeId: 'e_reg_gv_nw', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_gv_north', name: 'Greenvale North Gate', edgeId: 'e_reg_gv_tn', side: -1, tCenter: 0.74, categoryHint: 'intercity' },
   { id: 'bay_rb_main', name: 'Riverbend Town Centre', edgeId: 'e_reg_rb_tw', side: 1, tCenter: 0.7, categoryHint: 'intercity' },
   { id: 'bay_hc_main', name: 'Hillcrest Lookout Stop', edgeId: 'e_reg_hc_ne', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
-  { id: 'bay_mb_main', name: 'Meadowbrook Market Halt', edgeId: 'e_reg_mb_se', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_mb_main', name: 'Meadowbrook East Halt', edgeId: 'e_reg_mb_se', side: -1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_mb_south', name: 'Meadowbrook Market Halt', edgeId: 'e_reg_mb_ts', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
 ];
 
 function computeBayDef(spec: BayPlacementSpec): BusBayDef {
@@ -130,9 +133,9 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
   const labels: THREE.Sprite[] = [];
 
   const bayAsphaltMat = new THREE.MeshStandardMaterial({
-    color: 0x3b444f,
-    roughness: 0.85,
-    metalness: 0.05,
+    color: 0x313842,
+    roughness: 0.86,
+    metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -163,34 +166,26 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
     bayGroup.position.set(bay.dockPose.x, bay.dockPose.y, bay.dockPose.z);
     bayGroup.rotation.y = bay.dockPose.yaw;
 
-    // Recessed bay asphalt pad (18m standing pocket + 12m tapers)
-    const shape = new THREE.Shape();
-    shape.moveTo(-1.85, -20);
-    shape.lineTo(1.85, -9);
-    shape.lineTo(1.85, 9);
-    shape.lineTo(-1.85, 20);
-    shape.closePath();
+    // Recessed bay asphalt pad (18m standing pocket + 12m smooth curved tapers), strictly off live road lane
+    const bayShape = new THREE.Shape();
+    bayShape.moveTo(-1.75, -21);
+    bayShape.bezierCurveTo(-1.75, -14, 1.85, -13, 1.85, -9.5);
+    bayShape.lineTo(1.85, 9.5);
+    bayShape.bezierCurveTo(1.85, 13, -1.75, 14, -1.75, 21);
+    bayShape.closePath();
 
-    // Extrude or flat textured bay pocket
-    const pocket = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 20), bayAsphaltMat);
-    pocket.position.set(0, 0.02, 0);
+    const bayGeo = new THREE.ExtrudeGeometry(bayShape, { depth: 0.02, bevelEnabled: false, curveSegments: 10 });
+    bayGeo.rotateX(Math.PI / 2);
+    const pocket = new THREE.Mesh(bayGeo, bayAsphaltMat);
+    pocket.position.set(0, 0.015, 0);
     pocket.receiveShadow = true;
     bayGroup.add(pocket);
 
-    // Entry & exit taper wedges
-    [-1, 1].forEach((endSign) => {
-      const taper = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.08, 12), bayAsphaltMat);
-      taper.position.set(-0.6, 0.02, endSign * 14.5);
-      taper.rotation.y = endSign * 0.13;
-      taper.receiveShadow = true;
-      bayGroup.add(taper);
-    });
-
-    // "BUS BAY" pavement stencil
+    // "BUS BAY" pavement stencil cleanly at +0.045m
     const stencil = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 11.5), stencilMat);
     stencil.rotation.x = -Math.PI / 2;
     stencil.rotation.z = Math.PI / 2;
-    stencil.position.set(0, 0.075, 0);
+    stencil.position.set(0, 0.045, 0);
     bayGroup.add(stencil);
 
     // Tactile yellow kerb & raised shelter platform on the curbside (+X in local bayGroup since bus nose is -Z, right hand is +X... wait: dockYaw = atan2(-tx, -tz), so local -Z is forward (tx, tz), local +X is right-hand curbside!)
@@ -226,7 +221,15 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
     // Illuminated Bus Stop Totem
     const totemPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.5, 8), steelMat);
     totemPole.position.set(2.4, 1.75, -4.2);
-    const totemSign = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.65), accentMat);
+    const totemSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.72, 0.65),
+      new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 1.4,
+        toneMapped: false,
+      })
+    );
     totemSign.position.set(2.4, 3.2, -4.2);
     bayGroup.add(totemPole, totemSign);
 

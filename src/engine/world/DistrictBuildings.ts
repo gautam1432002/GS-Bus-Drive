@@ -94,10 +94,10 @@ export function buildDistrictArchitecture(
     const cx = getRiverCenterX(z);
     const b = i * 6;
     rPos[b] = cx - riverWidth * 0.5;
-    rPos[b + 1] = -0.55;
+    rPos[b + 1] = -1.6;
     rPos[b + 2] = z;
     rPos[b + 3] = cx + riverWidth * 0.5;
-    rPos[b + 4] = -0.55;
+    rPos[b + 4] = -1.6;
     rPos[b + 5] = z;
 
     const u = i * 4;
@@ -124,7 +124,7 @@ export function buildDistrictArchitecture(
   lakeGeo.rotateX(-Math.PI / 2);
   lakeGeo.scale(PARK_LAKE_CENTER.rx * 0.9, 1, PARK_LAKE_CENTER.rz * 0.9);
   const lakeMesh = new THREE.Mesh(lakeGeo, lakeWater.material);
-  lakeMesh.position.set(PARK_LAKE_CENTER.x, -0.45, PARK_LAKE_CENTER.z);
+  lakeMesh.position.set(PARK_LAKE_CENTER.x, -1.5, PARK_LAKE_CENTER.z);
   group.add(lakeMesh);
 
   // Collect road exclusion segments so buildings never clip roads, river, lake, or nodes
@@ -174,8 +174,8 @@ export function buildDistrictArchitecture(
     bGroup.position.set(x, y, z);
     bGroup.rotation.y = rotY;
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    base.position.y = h / 2;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w, h + 0.4, d), mat);
+    base.position.y = h / 2 - 0.2;
     base.castShadow = true;
     base.receiveShadow = true;
     bGroup.add(base);
@@ -214,11 +214,11 @@ export function buildDistrictArchitecture(
     cg.position.set(x, y, z);
     cg.rotation.y = rotY;
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, w * 0.85), mat);
-    body.position.y = h / 2;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h + 0.35, w * 0.85), mat);
+    body.position.y = h / 2 - 0.15;
     body.castShadow = true;
     body.receiveShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.78, 3.8, 4), terracottaMat);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.8, 3.8, 4), terracottaMat);
     roof.position.y = h + 1.9;
     roof.rotation.y = Math.PI / 4;
     roof.castShadow = true;
@@ -298,7 +298,7 @@ export function buildDistrictArchitecture(
     }
   }
 
-  // F. 4 Outlying Towns & Villages (Greenvale, Riverbend, Hillcrest, Meadowbrook)
+  // F. 4 Outlying Towns & Villages (Greenvale, Riverbend, Hillcrest, Meadowbrook) + Rural Highways
   const villageCenters: { id: DistrictId; x: number; z: number; title: string }[] = [
     { id: 'greenvale', x: -1180, z: -980, title: 'Greenvale Village' },
     { id: 'riverbend', x: -1290, z: 260, title: 'Riverbend Town' },
@@ -306,23 +306,162 @@ export function buildDistrictArchitecture(
     { id: 'meadowbrook', x: 1080, z: 980, title: 'Meadowbrook Market' },
   ];
 
+  const woodFenceMat = new THREE.MeshStandardMaterial({ color: 0x7a5634, roughness: 0.88 });
+  const hayMat = new THREE.MeshStandardMaterial({ color: 0xd9a74a, roughness: 0.92 });
+  const farmCropMats = [
+    new THREE.MeshStandardMaterial({ color: 0xb59e4c, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0x567d39, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0x6e5338, roughness: 0.92 }),
+  ];
+  const petrolCanopyMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.25 });
+  const villageGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: new THREE.Color(0xfbbf24),
+    emissiveIntensity: timeOfDay === 2 ? 2.2 : timeOfDay === 1 ? 1.4 : 0.3,
+    toneMapped: false,
+  });
+  const signPostMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.65 });
+  const milePostMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+  const hwyBoardMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.45 });
+
   for (const vc of villageCenters) {
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2 + rand() * 0.3;
-      const rad = 28 + rand() * 68;
+    // 1. Cottages & civic stone halls
+    for (let i = 0; i < 20; i++) {
+      const ang = (i / 20) * Math.PI * 2 + rand() * 0.25;
+      const rad = 28 + rand() * 78;
       const bx = vc.x + Math.cos(ang) * rad;
       const bz = vc.z + Math.sin(ang) * rad;
       if (!isClearPlot(bx, bz, 11)) continue;
       if (i % 5 === 0) {
         addSteppedBuilding(bx, bz, 15, 12, 11, 'warmStone', ang);
       } else {
-        addCottage(bx, bz, 10 + rand() * 3.5, 5.2 + rand() * 2.2, ang);
+        addCottage(bx, bz, 10 + rand() * 3.5, 5.2 + rand() * 2.4, ang);
       }
     }
+
+    // 2. Village Market Arcade (4 colorful stalls around plaza)
+    for (let m = 0; m < 4; m++) {
+      const ang = m * (Math.PI / 2) + 0.35;
+      const mx = vc.x + Math.cos(ang) * 23;
+      const mz = vc.z + Math.sin(ang) * 23;
+      if (!isClearPlot(mx, mz, 5)) continue;
+      const my = Terrain.getTerrainHeight(mx, mz);
+      const stall = new THREE.Group();
+      stall.position.set(mx, my, mz);
+      stall.rotation.y = -ang;
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.1, 2.0), woodFenceMat);
+      counter.position.y = 0.55;
+      const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(5.8, 0.22, 3.0),
+        new THREE.MeshStandardMaterial({ color: awningColors[m % awningColors.length], roughness: 0.55 })
+      );
+      canopy.position.set(0, 2.8, 0);
+      canopy.rotation.x = 0.14;
+      canopy.castShadow = true;
+      stall.add(counter, canopy);
+      group.add(stall);
+    }
+
+    // 3. Regional Petrol & EV Service Station on outer village edge
+    const gsOffsets: [number, number][] = [
+      [56, -42],
+      [-56, 42],
+      [48, 52],
+      [-48, -52],
+    ];
+    for (const [ox, oz] of gsOffsets) {
+      const gx = vc.x + ox;
+      const gz = vc.z + oz;
+      if (!isClearPlot(gx, gz, 13)) continue;
+      const gy = Terrain.getTerrainHeight(gx, gz);
+      const st = new THREE.Group();
+      st.position.set(gx, gy, gz);
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(18, 0.14, 13), roofDarkMat);
+      apron.position.y = 0.07;
+      apron.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(14, 0.75, 8.5), petrolCanopyMat);
+      roof.position.set(0, 4.7, 0);
+      roof.castShadow = true;
+      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(6.5, 3.6, 4.5), siloMat);
+      kiosk.position.set(-4.5, 1.8, -3.5);
+      kiosk.castShadow = true;
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.2, 0.6), villageGlowMat);
+      pylon.position.set(7.2, 3.1, 4.8);
+      st.add(apron, roof, kiosk, pylon);
+      [-2.2, 2.2].forEach((px) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 4.6, 8), signPostMat);
+        col.position.set(px, 2.3, 0);
+        const pump = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.5, 0.55), milePostMat);
+        pump.position.set(px, 0.85, 1.4);
+        st.add(col, pump);
+      });
+      group.add(st);
+      break;
+    }
+
+    // 4. Surrounding Farm / Orchard Plots, Rail Fences & Hay Bales
+    for (let f = 0; f < 4; f++) {
+      const a = (f / 4) * Math.PI * 2 + 0.6;
+      const fx = vc.x + Math.cos(a) * 142;
+      const fz = vc.z + Math.sin(a) * 142;
+      if (!isClearPlot(fx, fz, 28)) continue;
+      const fy = Terrain.getTerrainHeight(fx, fz);
+      const plot = new THREE.Mesh(new THREE.BoxGeometry(36, 0.25, 26), farmCropMats[f % farmCropMats.length]);
+      plot.position.set(fx, fy + 0.08, fz);
+      plot.rotation.y = a * 0.5;
+      plot.receiveShadow = true;
+      const fence = new THREE.Mesh(new THREE.BoxGeometry(36.4, 0.9, 0.22), woodFenceMat);
+      fence.position.set(fx, fy + 0.45, fz - 13);
+      fence.rotation.y = a * 0.5;
+      const bale = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 12), hayMat);
+      bale.rotation.z = Math.PI / 2;
+      bale.position.set(fx + 6, fy + 1.1, fz);
+      bale.castShadow = true;
+      group.add(plot, fence, bale);
+    }
+
     const y = Terrain.getTerrainHeight(vc.x, vc.z);
     const vLbl = createLabelSprite(vc.title, 22, '#ecfccb', '#14532d');
     vLbl.position.set(vc.x, y + 16, vc.z);
     group.add(vLbl);
+  }
+
+  // G. Highway Overhead Gantries & Kilometer Milestones along Regional & Ring Bypass Corridors
+  for (const edge of WORLD_EDGES) {
+    if (edge.roadClass !== 'rural2' && edge.roadClass !== 'highway4') continue;
+    const { samples, length } = getEdgeSpline(edge.id);
+    if (samples.length < 6) continue;
+
+    // Milepost markers every ~240m
+    for (let s = 140; s < length - 120; s += 240) {
+      const idx = Math.min(samples.length - 1, Math.floor((s / length) * (samples.length - 1)));
+      const sp = samples[idx];
+      const lat = edge.roadClass === 'highway4' ? 11.2 : 5.4;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.05, 0.16), milePostMat);
+      post.position.set(sp.x + sp.nx * lat, sp.y + 0.52, sp.z + sp.nz * lat);
+      post.rotation.y = Math.atan2(sp.tx, sp.tz);
+      group.add(post);
+    }
+
+    // Green Highway Directional Portal Sign halfway along rural highways
+    if (edge.roadClass === 'rural2') {
+      const mid = samples[Math.floor(samples.length * 0.45)];
+      const yaw = Math.atan2(mid.tx, mid.tz);
+      const portal = new THREE.Group();
+      portal.position.set(mid.x, mid.y, mid.z);
+      portal.rotation.y = yaw;
+      [-5.8, 5.8].forEach((px) => {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.2, 8), signPostMat);
+        p.position.set(px, 3.1, 0);
+        portal.add(p);
+      });
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.28, 0.28), signPostMat);
+      beam.position.set(0, 5.9, 0);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.4, 0.16), hwyBoardMat);
+      board.position.set(0, 5.4, 0.18);
+      portal.add(beam, board);
+      group.add(portal);
+    }
   }
 
   return {

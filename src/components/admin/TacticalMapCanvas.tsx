@@ -9,20 +9,23 @@ import {
   NODE_MAP,
   WORLD_EDGES,
   WORLD_NODES,
+  findEdgeBetween,
   getEdgeSpline,
 } from '../../engine/world/WorldGraph';
-import { RouteDef, RouteStopRef } from '../../types/game';
+import { RouteCategory, RouteDef, RouteStopRef } from '../../types/game';
 
 interface TacticalMapCanvasProps {
   editedRoute?: RouteDef;
   onSelectStop?: (stop: RouteStopRef) => void;
   highlightedTerminalId?: string | null;
+  activeCategory?: RouteCategory;
 }
 
 export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   editedRoute,
   onSelectStop,
   highlightedTerminalId,
+  activeCategory,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const routes = useGameStore((s) => s.routes);
@@ -40,9 +43,13 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     const draw = () => {
       const cv = canvasRef.current;
       if (!cv) return;
-      const w = (cv.width = cv.clientWidth);
-      const h = (cv.height = cv.clientHeight);
-      if (!w || !h) return;
+      const cw = cv.clientWidth;
+      const ch = cv.clientHeight;
+      if (!cw || !ch) return;
+      if (cv.width !== cw) cv.width = cw;
+      if (cv.height !== ch) cv.height = ch;
+      const w = cv.width;
+      const h = cv.height;
       const ctx = cv.getContext('2d');
       if (!ctx) return;
 
@@ -103,30 +110,61 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Existing Routes (dimmed) & Active Edited Route (highlighted)
-      const drawRoutePath = (r: RouteDef, lw: number, alpha: number) => {
+      // Existing Routes & Active Edited Route rendered along curved road splines
+      const drawRoutePath = (r: RouteDef, lw: number, alpha: number, withCasing: boolean) => {
         if (!r.nodePath || r.nodePath.length < 2) return;
+        const trace = () => {
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i < r.nodePath.length - 1; i++) {
+            const pair = findEdgeBetween(r.nodePath[i], r.nodePath[i + 1]);
+            if (pair) {
+              const sp = getEdgeSpline(pair.edge.id).samples;
+              const ordered = pair.forward ? sp : [...sp].reverse();
+              for (const pt of ordered) {
+                if (!started) {
+                  ctx.moveTo(toX(pt.x), toY(pt.z));
+                  started = true;
+                } else {
+                  ctx.lineTo(toX(pt.x), toY(pt.z));
+                }
+              }
+            } else {
+              const nA = NODE_MAP.get(r.nodePath[i]);
+              const nB = NODE_MAP.get(r.nodePath[i + 1]);
+              if (nA && !started) {
+                ctx.moveTo(toX(nA.x), toY(nA.z));
+                started = true;
+              }
+              if (nB) ctx.lineTo(toX(nB.x), toY(nB.z));
+            }
+          }
+          ctx.stroke();
+        };
+
         ctx.globalAlpha = alpha;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        if (withCasing) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = lw + 3;
+          trace();
+        }
         ctx.strokeStyle = r.color;
         ctx.lineWidth = lw;
-        ctx.beginPath();
-        r.nodePath.forEach((nid, i) => {
-          const n = NODE_MAP.get(nid);
-          if (!n) return;
-          if (i === 0) ctx.moveTo(toX(n.x), toY(n.z));
-          else ctx.lineTo(toX(n.x), toY(n.z));
-        });
-        ctx.stroke();
+        trace();
         ctx.globalAlpha = 1;
       };
 
       routes.forEach((r) => {
         if (!editedRoute || r.id !== editedRoute.id) {
-          drawRoutePath(r, Math.max(2, 6 * zoom), 0.45);
+          const dimOther = activeCategory && r.category !== activeCategory;
+          const alpha = dimOther ? 0.28 : editedRoute ? 0.58 : 0.9;
+          drawRoutePath(r, Math.max(3, 8 * zoom), alpha, !editedRoute && !dimOther);
         }
       });
-      if (editedRoute) {
-        drawRoutePath(editedRoute, Math.max(4, 12 * zoom), 1.0);
+      if (editedRoute && editedRoute.nodePath.length >= 2) {
+        drawRoutePath(editedRoute, Math.max(5, 13 * zoom), 1.0, true);
       }
 
       // Grand Dynamic Squares & Villages
@@ -168,11 +206,13 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         const bx = toX(bay.dockPose.x);
         const by = toY(bay.dockPose.z);
         const selected = editedRoute?.stops.some((s) => s.id === bay.id);
+        const matchesCat = !activeCategory || bay.categoryHint === activeCategory || bay.categoryHint === 'both';
+        ctx.globalAlpha = selected || matchesCat ? 1 : 0.35;
         ctx.fillStyle = selected ? '#fbbf24' : bay.categoryHint === 'intercity' ? '#c084fc' : '#38bdf8';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(bx, by, selected ? 7 : 5, 0, Math.PI * 2);
+        ctx.arc(bx, by, selected ? 7.5 : matchesCat ? 5.5 : 4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
@@ -182,6 +222,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText(bay.name, bx, by - 9);
         }
+        ctx.globalAlpha = 1;
       }
 
       // 4 Bus Terminals (clickable)
@@ -243,7 +284,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
     const ro = new ResizeObserver(draw);
     if (canvasRef.current) ro.observe(canvasRef.current);
     return () => ro.disconnect();
-  }, [zoom, pan, routes, editedRoute, highlightedTerminalId]);
+  }, [zoom, pan, routes, editedRoute, highlightedTerminalId, activeCategory]);
 
   const handleClick = (clientX: number, clientY: number) => {
     if (!onSelectStop || !canvasRef.current) return;

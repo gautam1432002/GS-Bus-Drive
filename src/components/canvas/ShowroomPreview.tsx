@@ -133,16 +133,23 @@ const ShowroomInner: React.FC = () => {
 
   return (
     <>
-      <color attach="background" args={[0x111827]} />
-      <hemisphereLight args={[0xdff0ff, 0x3b424c, 1.0]} />
+      <color attach="background" args={[0x0f172a]} />
+      <hemisphereLight args={[0xdff0ff, 0x2c323a, 0.62]} />
       <directionalLight
-        position={[-18, 28, 18]}
-        intensity={1.7}
-        color={0xfff4da}
+        position={[-16, 26, 16]}
+        intensity={2.85}
+        color={0xfff3d8}
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-camera-left={-22}
+        shadow-camera-right={22}
+        shadow-camera-top={22}
+        shadow-camera-bottom={-22}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.04}
       />
+      <directionalLight position={[18, 12, -14]} intensity={0.85} color={0x93c5fd} />
       <primitive object={stageGroup} />
       <primitive object={busRig.root} />
       <OrbitControls
@@ -161,9 +168,9 @@ export const ShowroomPreview: React.FC = () => {
   return (
     <Canvas
       shadows
-      dpr={[1, 1.75]}
-      camera={{ position: [14, 5.5, 16], fov: 42, near: 0.1, far: 200 }}
-      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
+      dpr={[1, 2]}
+      camera={{ position: [14, 5.5, 16], fov: 42, near: 0.3, far: 180 }}
+      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.02 }}
       className="w-full h-full block"
     >
       <ShowroomInner />

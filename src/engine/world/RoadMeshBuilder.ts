@@ -69,14 +69,14 @@ export function buildRoadNetworkMeshes(): THREE.Group {
   const whiteMarkMat = new THREE.MeshBasicMaterial({
     color: 0xf4f2ea,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   const yellowMarkMat = new THREE.MeshBasicMaterial({
     color: 0xfbbf24,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
 
   const dashMatricesWhite: THREE.Matrix4[] = [];
@@ -99,12 +99,12 @@ export function buildRoadNetworkMeshes(): THREE.Group {
     const roadHalfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5;
     const isHighway = edge.roadClass === 'highway4' || edge.roadClass === 'rural2';
 
-    // 1. Main asphalt ribbon
+    // 1. Main asphalt ribbon (strictly at roadY + 0.00m)
     const roadGeo = createLoftedRibbon(
       activeSamples,
       roadHalfW,
       roadHalfW,
-      0.04,
+      0.0,
       spec.lanes * 0.5,
       0.06
     );
@@ -112,10 +112,10 @@ export function buildRoadNetworkMeshes(): THREE.Group {
     roadMesh.receiveShadow = true;
     group.add(roadMesh);
 
-    // 2. Divided planted median for 6-lane boulevards & 4-lane highways
+    // 2. Divided planted median for 6-lane boulevards & 4-lane highways (roadY + 0.16m)
     if (spec.medianWidth > 0.6) {
       const mHalf = spec.medianWidth * 0.5;
-      const medGeo = createLoftedRibbon(activeSamples, mHalf, mHalf, KERB_HEIGHT + 0.03, 1, 0.08);
+      const medGeo = createLoftedRibbon(activeSamples, mHalf, mHalf, KERB_HEIGHT, 1, 0.08);
       const medMesh = new THREE.Mesh(
         medGeo,
         edge.roadClass === 'boulevard6' ? medianGrassMat : kerbMat
@@ -124,7 +124,7 @@ export function buildRoadNetworkMeshes(): THREE.Group {
       group.add(medMesh);
     }
 
-    // 3. Raised concrete kerbs & textured sidewalks on urban streets
+    // 3. Raised concrete kerbs & textured sidewalks on urban streets (roadY + 0.16m)
     if (spec.sidewalk > 0) {
       for (const side of [-1, 1] as const) {
         const inner = roadHalfW;
@@ -141,13 +141,13 @@ export function buildRoadNetworkMeshes(): THREE.Group {
         swMesh.receiveShadow = true;
         group.add(swMesh);
 
-        // Raised kerb lip
+        // Raised kerb vertical curb face + top cap
         const kOuter = roadHalfW + 0.28;
         const kerbGeo = createLoftedRibbon(
           activeSamples,
           side < 0 ? kOuter : -inner,
           side < 0 ? -inner : kOuter,
-          KERB_HEIGHT + 0.02,
+          KERB_HEIGHT + 0.015,
           1,
           0.05
         );
@@ -205,21 +205,21 @@ export function buildRoadNetworkMeshes(): THREE.Group {
       const sp = activeSamples[i];
       const yaw = Math.atan2(sp.tx, sp.tz);
 
-      // Centerline (double yellow if no median)
+      // Centerline (double yellow if no median) at roadY + 0.045m
       if (spec.medianWidth < 0.2) {
-        dummy.position.set(sp.x, sp.y + 0.068, sp.z);
+        dummy.position.set(sp.x, sp.y + 0.045, sp.z);
         dummy.rotation.set(-Math.PI / 2, 0, yaw);
         dummy.scale.set(0.22, i % 2 === 0 ? 5.2 : 0.01, 1);
         dummy.updateMatrix();
         if (i % 2 === 0) dashMatricesYellow.push(dummy.matrix.clone());
       }
 
-      // Multi-lane divider dashes
+      // Multi-lane divider dashes at roadY + 0.045m
       if (lanesPerSide > 1 && i % 2 === 0) {
         for (const side of [-1, 1]) {
           for (let l = 1; l < lanesPerSide; l++) {
             const lat = spec.medianWidth * 0.5 + l * spec.laneWidth;
-            dummy.position.set(sp.x + sp.nx * side * lat, sp.y + 0.068, sp.z + sp.nz * side * lat);
+            dummy.position.set(sp.x + sp.nx * side * lat, sp.y + 0.045, sp.z + sp.nz * side * lat);
             dummy.rotation.set(-Math.PI / 2, 0, yaw);
             dummy.scale.set(0.18, 4.4, 1);
             dummy.updateMatrix();
