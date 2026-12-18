@@ -55,9 +55,9 @@ export function buildRegionalLandmarks(): AnimatedLandmarks {
     return m;
   };
 
-  /* ---- REGIONAL AIRPORT (North beyond Bypass at x=310, z=-820) ---- */
-  const apX = 310;
-  const apZ = -820;
+  /* ---- REGIONAL AIRPORT (North beyond Bypass at x=360, z=-960) ---- */
+  const apX = 360;
+  const apZ = -960;
   const apY = Terrain.getTerrainHeight(apX, apZ);
   const apGroup = new THREE.Group();
   apGroup.position.set(apX, apY, apZ);
@@ -97,9 +97,9 @@ export function buildRegionalLandmarks(): AnimatedLandmarks {
   });
   group.add(apGroup);
 
-  /* ---- METRO RAILWAY STATION (South at x=-240, z=770) ---- */
-  const rsX = -240;
-  const rsZ = 770;
+  /* ---- METRO RAILWAY STATION (South at x=-280, z=910) ---- */
+  const rsX = -280;
+  const rsZ = 910;
   const rsY = Terrain.getTerrainHeight(rsX, rsZ);
   const rsGroup = new THREE.Group();
   rsGroup.position.set(rsX, rsY, rsZ);

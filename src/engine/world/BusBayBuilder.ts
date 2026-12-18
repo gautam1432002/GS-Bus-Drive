@@ -54,6 +54,10 @@ export const BUILTIN_BAY_PLACEMENTS: BayPlacementSpec[] = [
   { id: 'bay_mb_main_r', name: 'Meadowbrook Town Inbound', edgeId: 'e_reg_mb_se', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
   { id: 'bay_mb_south', name: 'Meadowbrook Market Halt', edgeId: 'e_reg_mb_ts', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
   { id: 'bay_mb_south_l', name: 'Meadowbrook Southbound', edgeId: 'e_reg_mb_ts', side: -1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_pc_main', name: 'Pinecrest Hollow Square', edgeId: 'e_reg_pc_tn', side: 1, tCenter: 0.74, categoryHint: 'intercity' },
+  { id: 'bay_pc_main_l', name: 'Pinecrest Southbound', edgeId: 'e_reg_pc_tn', side: -1, tCenter: 0.74, categoryHint: 'intercity' },
+  { id: 'bay_or_main', name: 'Oakridge Crossing Center', edgeId: 'e_reg_or_ts', side: 1, tCenter: 0.74, categoryHint: 'intercity' },
+  { id: 'bay_or_main_l', name: 'Oakridge Northbound', edgeId: 'e_reg_or_ts', side: -1, tCenter: 0.74, categoryHint: 'intercity' },
 ];
 
 function computeBayDef(spec: BayPlacementSpec): BusBayDef {

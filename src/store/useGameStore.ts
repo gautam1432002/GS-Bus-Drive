@@ -246,6 +246,52 @@ export const DEFAULT_V2_ROUTES: RouteDef[] = [
     },
     ['term_west', 'bp_nw', 'vil_greenvale', 'term_north']
   ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'IC-50 Pinecrest Hollow Express',
+      category: 'intercity',
+      color: '#06b6d4',
+      busModel: 2,
+      speed: 22,
+      fromTerminalId: 'north',
+      toTerminalId: 'west',
+      stops: [
+        stopFromTerminal('north'),
+        stopFromBay('bay_pc_main', 'vil_pinecrest'),
+        stopFromBay('bay_gv_main_l', 'bp_nw'),
+        stopFromTerminal('west'),
+      ],
+      turnaroundWait: 10,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 20,
+      haltDuration: 6,
+    },
+    ['term_north', 'vil_pinecrest', 'vil_greenvale', 'bp_nw', 'term_west']
+  ),
+  buildRouteFromNodeSequence(
+    {
+      id: 'IC-60 Oakridge Crossing Link',
+      category: 'intercity',
+      color: '#84cc16',
+      busModel: 3,
+      speed: 22,
+      fromTerminalId: 'south',
+      toTerminalId: 'east',
+      stops: [
+        stopFromTerminal('south'),
+        stopFromBay('bay_or_main', 'vil_oakridge'),
+        stopFromBay('bay_mb_south', 'vil_meadowbrook'),
+        stopFromTerminal('east'),
+      ],
+      turnaroundWait: 10,
+      fleetStart: 1,
+      fleetEnd: 1,
+      dispatchFreq: 20,
+      haltDuration: 6,
+    },
+    ['term_south', 'vil_oakridge', 'vil_meadowbrook', 'bp_se', 'term_east']
+  ),
 ];
 
 function loadRoutes(): RouteDef[] {
@@ -253,7 +299,21 @@ function loadRoutes(): RouteDef[] {
     const raw = localStorage.getItem(ROUTES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // Refresh terminal/bay display names after world updates while keeping custom routes intact
+        const list = parsed as RouteDef[];
+        return list.map((r) => ({
+          ...r,
+          stops: r.stops.map((st) => {
+            if (st.kind === 'terminal') {
+              const t = TERMINAL_MAP.get(st.id);
+              return t ? { ...st, name: t.name } : st;
+            }
+            const b = BUS_BAY_MAP.get(st.id);
+            return b ? { ...st, name: b.name } : st;
+          }),
+        }));
+      }
     }
   } catch {
     // ignore

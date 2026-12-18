@@ -510,10 +510,10 @@ export function buildFoliageAndProps(timeOfDay: TimeOfDay): FoliagePropsResult {
     });
   }
 
-  for (let i = 0; i < 540; i++) {
-    const x = (rand() - 0.5) * 3150;
-    const z = (rand() - 0.5) * 3150;
-    if (Math.abs(x) < 220 && Math.abs(z) < 220 && rand() < 0.72) continue;
+  for (let i = 0; i < 760; i++) {
+    const x = (rand() - 0.5) * 4850;
+    const z = (rand() - 0.5) * 4850;
+    if (Math.abs(x) < 260 && Math.abs(z) < 260 && rand() < 0.72) continue;
     if (!canPlaceTree(x, z)) continue;
     const y = Terrain.getTerrainHeight(x, z);
     if (y > 6 || rand() < 0.36) {

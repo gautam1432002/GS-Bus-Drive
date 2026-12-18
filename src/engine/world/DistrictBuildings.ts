@@ -97,8 +97,8 @@ export function buildDistrictArchitecture(
 
   // 1. Flowing Curving River Ribbon + Central Park Lake (Custom GLSL WaterShader)
   const riverWater = createWaterMaterial(1.0);
-  const riverSegsZ = 140;
-  const riverLenZ = 3400;
+  const riverSegsZ = 180;
+  const riverLenZ = 5200;
   const riverWidth = 56;
   const rPos = new Float32Array((riverSegsZ + 1) * 2 * 3);
   const rUv = new Float32Array((riverSegsZ + 1) * 2 * 2);
@@ -513,12 +513,14 @@ export function buildDistrictArchitecture(
     }
   }
 
-  // F. 4 Authentic Outlying Towns & Villages (Greenvale, Riverbend, Hillcrest, Meadowbrook)
+  // F. 6 Authentic Outlying Towns & Villages across the 5.4 km Open World
   const villageCenters: { id: DistrictId; x: number; z: number; title: string }[] = [
-    { id: 'greenvale', x: -1180, z: -980, title: 'Greenvale Village' },
-    { id: 'riverbend', x: -1290, z: 260, title: 'Riverbend Town' },
-    { id: 'hillcrest', x: 1180, z: -780, title: 'Hillcrest Settlement' },
-    { id: 'meadowbrook', x: 1080, z: 980, title: 'Meadowbrook Market' },
+    { id: 'greenvale', x: -1580, z: -1380, title: 'Greenvale Village' },
+    { id: 'riverbend', x: -1740, z: 320, title: 'Riverbend Town' },
+    { id: 'hillcrest', x: 1560, z: -1120, title: 'Hillcrest Settlement' },
+    { id: 'meadowbrook', x: 1480, z: 1340, title: 'Meadowbrook Market' },
+    { id: 'pinecrest', x: -360, z: -1720, title: 'Pinecrest Hollow' },
+    { id: 'oakridge', x: 340, z: 1700, title: 'Oakridge Crossing' },
   ];
 
   for (const vc of villageCenters) {

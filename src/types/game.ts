@@ -19,7 +19,9 @@ export type DistrictId =
   | 'greenvale'
   | 'riverbend'
   | 'hillcrest'
-  | 'meadowbrook';
+  | 'meadowbrook'
+  | 'pinecrest'
+  | 'oakridge';
 
 export type RoadClass =
   | 'boulevard6'

@@ -126,19 +126,19 @@ class TerrainSystem {
 
     const metroMask = Math.max(
       0,
-      Math.min(1, (Math.max(Math.abs(x) / 800, Math.abs(z) / 700) - 0.92) / 0.28)
+      Math.min(1, (Math.max(Math.abs(x) / 920, Math.abs(z) / 820) - 0.92) / 0.28)
     );
 
     const hills =
-      (Math.sin(x * 0.0042) * Math.cos(z * 0.0038) + 1.0) * 6.5 +
-      (Math.sin(x * 0.009 + 1.2) * Math.sin(z * 0.0075) + 1.0) * 3.8;
+      (Math.sin(x * 0.0034) * Math.cos(z * 0.0031) + 1.0) * 6.5 +
+      (Math.sin(x * 0.0072 + 1.2) * Math.sin(z * 0.0062) + 1.0) * 3.8;
 
-    const rimT = THREE.MathUtils.smoothstep(radial, 1320, 1780);
+    const rimT = THREE.MathUtils.smoothstep(radial, 2050, 2650);
     const ridges =
       rimT *
-      (34 +
-        18 * (0.5 + 0.5 * Math.sin(Math.atan2(z, x) * 5.0 + x * 0.003)) +
-        16 * (0.5 + 0.5 * Math.cos(x * 0.005 - z * 0.004)));
+      (38 +
+        20 * (0.5 + 0.5 * Math.sin(Math.atan2(z, x) * 5.0 + x * 0.0025)) +
+        18 * (0.5 + 0.5 * Math.cos(x * 0.004 - z * 0.0035)));
 
     return metroMask * hills + ridges;
   }
@@ -227,7 +227,7 @@ class TerrainSystem {
   }
 
   public buildTerrainMesh(): THREE.Mesh {
-    const segs = 260;
+    const segs = 300;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -250,7 +250,7 @@ class TerrainSystem {
 
       // Natural multi-biome coloring: urban stone/concrete basin, Central Park lawn, rocky riverbanks & rolling hills
       const inPark = x > -460 && x < -40 && z > 20 && z < 390;
-      const metroEdge = Math.max(Math.abs(x) / 735, Math.abs(z) / 635);
+      const metroEdge = Math.max(Math.abs(x) / 860, Math.abs(z) / 760);
       const urbanMask = inPark ? 0 : 1 - THREE.MathUtils.smoothstep(metroEdge, 0.88, 1.06);
 
       if (riverDx < 48) {

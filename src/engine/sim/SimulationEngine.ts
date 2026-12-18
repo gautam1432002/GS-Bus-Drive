@@ -1358,7 +1358,7 @@ export class SimulationEngine {
     if (currentY === undefined || Math.abs(currentY) < 3.5) {
       for (let i = 0; i < TERMINALS.length; i++) {
         const t = TERMINALS[i];
-        if (Math.hypot(x - t.x, z - t.z) < 42) return true;
+        if (Math.hypot(x - t.x, z - t.z) < 62) return true;
       }
     }
 

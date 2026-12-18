@@ -127,7 +127,7 @@ export const HomeScreen: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                3.6 km Open World · Bridges & Elevated Flyovers · Grand Squares · City & Intercity Transit
+                5.4 km Open World · Bridges & Elevated Flyovers · American Transit Hubs · 6 Outlying Towns
               </p>
             </div>
           </div>

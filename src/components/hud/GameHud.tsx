@@ -103,7 +103,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Draw Regional Minimap (3.6km world)
+  // Draw Regional Minimap (5.4km world)
   useEffect(() => {
     const cv = mmRef.current;
     if (!cv) return;
@@ -112,7 +112,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
 
     const w = cv.width;
     const h = cv.height;
-    const k = minimapExpanded ? 0.085 : 0.058;
+    const k = minimapExpanded ? 0.056 : 0.038;
     const px = (x: number) => w / 2 + x * k;
     const pz = (z: number) => h / 2 + z * k;
 
@@ -122,9 +122,9 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
     ctx.strokeStyle = '#3b82f6';
     ctx.lineWidth = Math.max(2, 46 * k);
     ctx.beginPath();
-    for (let z = -1600; z <= 1600; z += 120) {
+    for (let z = -2550; z <= 2550; z += 150) {
       const rx = getRiverCenterX(z);
-      if (z === -1600) ctx.moveTo(px(rx), pz(z));
+      if (z === -2550) ctx.moveTo(px(rx), pz(z));
       else ctx.lineTo(px(rx), pz(z));
     }
     ctx.stroke();
@@ -620,7 +620,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
             {minimapExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
           <div className="absolute bottom-1.5 left-2 text-[10px] font-semibold text-slate-300 flex items-center gap-1 pointer-events-none">
-            <Compass className="w-3 h-3 text-amber-400" /> 3.6 km Region
+            <Compass className="w-3 h-3 text-amber-400" /> 5.4 km Region
           </div>
         </div>
       </div>

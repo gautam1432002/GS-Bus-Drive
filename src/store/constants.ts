@@ -1,6 +1,6 @@
 import { BusArchetype, PaintScheme, DistrictId, RoadClass } from '../types/game';
 
-export const WORLD_SIZE = 3600; // 3,600m x 3,600m
+export const WORLD_SIZE = 5400; // 5,400m x 5,400m regional world
 export const WORLD_HALF = WORLD_SIZE / 2;
 
 export const LANE_WIDTH = 3.75; // >= 3.7m realistic lane width
@@ -124,4 +124,6 @@ export const DISTRICT_META: Record<
   riverbend: { name: 'Riverbend Town', mapColor: '#496e68', accent: '#5eead4' },
   hillcrest: { name: 'Hillcrest Settlement', mapColor: '#6d6654', accent: '#fcd34d' },
   meadowbrook: { name: 'Meadowbrook Market', mapColor: '#5c734b', accent: '#bef264' },
+  pinecrest: { name: 'Pinecrest Hollow', mapColor: '#3f6a4f', accent: '#6ee7b7' },
+  oakridge: { name: 'Oakridge Crossing', mapColor: '#686048', accent: '#fde047' },
 };

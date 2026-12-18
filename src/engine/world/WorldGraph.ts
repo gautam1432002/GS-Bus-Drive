@@ -23,27 +23,29 @@ export const WORLD_NODES: NodeWithElev[] = [
   { id: 'sig_nw_res', name: 'Oakwood Boulevard', x: -540, z: -220, y: 0, kind: 'signal', district: 'residential' },
   { id: 'sig_sw_sub', name: 'Westfield Crossing', x: -450, z: 420, y: 0, kind: 'signal', district: 'suburban' },
 
-  // 4 Architectural Bus Terminals (City Borders & Gateways)
-  { id: 'term_north', name: 'North Gateway Terminal', x: 20, z: -660, y: 0, kind: 'terminal', district: 'tech', terminalId: 'north' },
-  { id: 'term_west', name: 'West Metro Hub', x: -720, z: -30, y: 0, kind: 'terminal', district: 'residential', terminalId: 'west' },
-  { id: 'term_south', name: 'South Regional Terminal', x: -90, z: 650, y: 0, kind: 'terminal', district: 'commercial', terminalId: 'south' },
-  { id: 'term_east', name: 'East Bypass Terminal', x: 730, z: -30, y: 0, kind: 'terminal', district: 'industrial', terminalId: 'east' },
+  // 4 Enlarged American Bus Terminals (City Gateways with generous clearance)
+  { id: 'term_north', name: 'North Gateway Transit Center', x: 20, z: -760, y: 0, kind: 'terminal', district: 'tech', terminalId: 'north' },
+  { id: 'term_west', name: 'West Metro Transit Hub', x: -820, z: -30, y: 0, kind: 'terminal', district: 'residential', terminalId: 'west' },
+  { id: 'term_south', name: 'South Regional Transit Center', x: -90, z: 750, y: 0, kind: 'terminal', district: 'commercial', terminalId: 'south' },
+  { id: 'term_east', name: 'East Bypass Transit Hub', x: 830, z: -30, y: 0, kind: 'terminal', district: 'industrial', terminalId: 'east' },
 
   // Unsignalized Local & Ring Bypass Interchanges
-  { id: 'bp_nw', name: 'NW Ring Interchange', x: -680, z: -560, y: 0, kind: 'unsignalized', district: 'suburban' },
-  { id: 'bp_ne', name: 'NE Ring Interchange', x: 680, z: -560, y: 0, kind: 'unsignalized', district: 'tech' },
-  { id: 'bp_se', name: 'SE Ring Interchange', x: 680, z: 560, y: 0, kind: 'unsignalized', district: 'industrial' },
-  { id: 'bp_sw', name: 'SW Ring Interchange', x: -680, z: 560, y: 0, kind: 'unsignalized', district: 'suburban' },
+  { id: 'bp_nw', name: 'NW Ring Interchange', x: -760, z: -640, y: 0, kind: 'unsignalized', district: 'suburban' },
+  { id: 'bp_ne', name: 'NE Ring Interchange', x: 760, z: -640, y: 0, kind: 'unsignalized', district: 'tech' },
+  { id: 'bp_se', name: 'SE Ring Interchange', x: 760, z: 640, y: 0, kind: 'unsignalized', district: 'industrial' },
+  { id: 'bp_sw', name: 'SW Ring Interchange', x: -760, z: 640, y: 0, kind: 'unsignalized', district: 'suburban' },
   { id: 'loc_park_e', name: 'Park East Promenade', x: -110, z: 150, y: 0, kind: 'unsignalized', district: 'waterfront' },
   { id: 'loc_res_w', name: 'Maple Grove Street', x: -540, z: 40, y: 0, kind: 'unsignalized', district: 'residential' },
   { id: 'loc_ind_s', name: 'Foundry Road', x: 420, z: 420, y: 0, kind: 'unsignalized', district: 'industrial' },
   { id: 'loc_com_n', name: 'Old Market Lane', x: -290, z: -430, y: 0, kind: 'unsignalized', district: 'commercial' },
 
-  // 4 Surrounding Small Towns & Villages
-  { id: 'vil_greenvale', name: 'Greenvale Village', x: -1180, z: -980, y: 6.5, kind: 'village', district: 'greenvale' },
-  { id: 'vil_riverbend', name: 'Riverbend Town', x: -1290, z: 260, y: 4.5, kind: 'village', district: 'riverbend' },
-  { id: 'vil_hillcrest', name: 'Hillcrest Settlement', x: 1180, z: -780, y: 10.5, kind: 'village', district: 'hillcrest' },
-  { id: 'vil_meadowbrook', name: 'Meadowbrook Market', x: 1080, z: 980, y: 5.5, kind: 'village', district: 'meadowbrook' },
+  // 6 Outlying Towns & Rural Settlements across the 5.4 km Countryside
+  { id: 'vil_greenvale', name: 'Greenvale Village', x: -1580, z: -1380, y: 7.5, kind: 'village', district: 'greenvale' },
+  { id: 'vil_riverbend', name: 'Riverbend Town', x: -1740, z: 320, y: 5.5, kind: 'village', district: 'riverbend' },
+  { id: 'vil_hillcrest', name: 'Hillcrest Settlement', x: 1560, z: -1120, y: 11.5, kind: 'village', district: 'hillcrest' },
+  { id: 'vil_meadowbrook', name: 'Meadowbrook Market', x: 1480, z: 1340, y: 6.5, kind: 'village', district: 'meadowbrook' },
+  { id: 'vil_pinecrest', name: 'Pinecrest Hollow', x: -360, z: -1720, y: 9.0, kind: 'village', district: 'pinecrest' },
+  { id: 'vil_oakridge', name: 'Oakridge Crossing', x: 340, z: 1700, y: 6.0, kind: 'village', district: 'oakridge' },
 ];
 
 export const NODE_MAP = new Map<string, NodeWithElev>(WORLD_NODES.map((n) => [n.id, n]));
@@ -115,21 +117,21 @@ export const WORLD_EDGES: WorldEdge[] = [
   makeEdge('e_resw_tw', 'loc_res_w', 'term_west', 'collector2', 'residential'),
 
   // 4-Lane Perimeter Ring Bypass Expressway & Slip Connections
-  makeEdge('e_ring_nw_tn', 'bp_nw', 'term_north', 'highway4', 'suburban', [[-340, -640]]),
-  makeEdge('e_ring_tn_ne', 'term_north', 'bp_ne', 'highway4', 'tech', [[360, -640]], { isBridge: true }),
-  makeEdge('e_ring_ne_te', 'bp_ne', 'term_east', 'highway4', 'tech', [[735, -310]]),
-  makeEdge('e_ring_te_se', 'term_east', 'bp_se', 'highway4', 'industrial', [[735, 290]]),
-  makeEdge('e_ring_se_ts', 'bp_se', 'term_south', 'highway4', 'industrial', [[300, 645]], { isBridge: true }),
-  makeEdge('e_ring_ts_sw', 'term_south', 'bp_sw', 'highway4', 'suburban', [[-400, 640]]),
-  makeEdge('e_ring_sw_tw', 'bp_sw', 'term_west', 'highway4', 'suburban', [[-735, 280]]),
-  makeEdge('e_ring_tw_nw', 'term_west', 'bp_nw', 'highway4', 'residential', [[-735, -310]]),
+  makeEdge('e_ring_nw_tn', 'bp_nw', 'term_north', 'highway4', 'suburban', [[-410, -730]]),
+  makeEdge('e_ring_tn_ne', 'term_north', 'bp_ne', 'highway4', 'tech', [[420, -730]], { isBridge: true }),
+  makeEdge('e_ring_ne_te', 'bp_ne', 'term_east', 'highway4', 'tech', [[835, -350]]),
+  makeEdge('e_ring_te_se', 'term_east', 'bp_se', 'highway4', 'industrial', [[835, 330]]),
+  makeEdge('e_ring_se_ts', 'bp_se', 'term_south', 'highway4', 'industrial', [[360, 740]], { isBridge: true }),
+  makeEdge('e_ring_ts_sw', 'term_south', 'bp_sw', 'highway4', 'suburban', [[-450, 735]]),
+  makeEdge('e_ring_sw_tw', 'bp_sw', 'term_west', 'highway4', 'suburban', [[-835, 320]]),
+  makeEdge('e_ring_tw_nw', 'term_west', 'bp_nw', 'highway4', 'residential', [[-835, -350]]),
 
   // 3 Grade-Separated Elevated Highway Flyovers (7.5m deck clearance over crossing arterials & river)
-  makeEdge('e_fly_nw_ne', 'bp_nw', 'bp_ne', 'highway4', 'tech', [[0, -560]], {
+  makeEdge('e_fly_nw_ne', 'bp_nw', 'bp_ne', 'highway4', 'tech', [[0, -610]], {
     isFlyover: true,
     flyoverHeight: 7.6,
   }),
-  makeEdge('e_fly_sw_se', 'bp_sw', 'bp_se', 'highway4', 'industrial', [[-20, 495]], {
+  makeEdge('e_fly_sw_se', 'bp_sw', 'bp_se', 'highway4', 'industrial', [[-20, 540]], {
     isFlyover: true,
     flyoverHeight: 7.6,
   }),
@@ -138,17 +140,27 @@ export const WORLD_EDGES: WorldEdge[] = [
     flyoverHeight: 7.4,
   }),
 
-  // Winding Regional Highways to the 4 Outlying Villages
-  makeEdge('e_reg_gv_nw', 'bp_nw', 'vil_greenvale', 'rural2', 'greenvale', [[-880, -720], [-1040, -860]]),
-  makeEdge('e_reg_gv_tn', 'term_north', 'vil_greenvale', 'rural2', 'greenvale', [[-380, -860], [-820, -960]]),
-  makeEdge('e_reg_rb_tw', 'term_west', 'vil_riverbend', 'rural2', 'riverbend', [[-960, 70], [-1140, 190]]),
-  makeEdge('e_reg_gv_rb', 'vil_greenvale', 'vil_riverbend', 'rural2', 'riverbend', [[-1320, -560], [-1340, -140]]),
-  makeEdge('e_reg_hc_ne', 'bp_ne', 'vil_hillcrest', 'rural2', 'hillcrest', [[880, -640], [1040, -730]]),
-  makeEdge('e_reg_hc_te', 'term_east', 'vil_hillcrest', 'rural2', 'hillcrest', [[940, -260], [1090, -520]]),
-  makeEdge('e_reg_mb_se', 'bp_se', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[860, 730], [980, 860]]),
-  makeEdge('e_reg_mb_ts', 'term_south', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[260, 890], [680, 960]], {
+  // Winding Regional Highways to the 6 Outlying Towns & Settlements (5.4 km Horizon Network)
+  makeEdge('e_reg_gv_nw', 'bp_nw', 'vil_greenvale', 'rural2', 'greenvale', [[-1060, -900], [-1340, -1140]]),
+  makeEdge('e_reg_gv_tn', 'term_north', 'vil_greenvale', 'rural2', 'greenvale', [[-340, -840], [-960, -1210]]),
+  makeEdge('e_reg_rb_tw', 'term_west', 'vil_riverbend', 'rural2', 'riverbend', [[-1140, 80], [-1460, 220]]),
+  makeEdge('e_reg_gv_rb', 'vil_greenvale', 'vil_riverbend', 'rural2', 'riverbend', [[-1780, -760], [-1820, -190]]),
+  makeEdge('e_reg_hc_ne', 'bp_ne', 'vil_hillcrest', 'rural2', 'hillcrest', [[1060, -780], [1340, -960]]),
+  makeEdge('e_reg_hc_te', 'term_east', 'vil_hillcrest', 'rural2', 'hillcrest', [[1160, -320], [1420, -720]]),
+  makeEdge('e_reg_mb_se', 'bp_se', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[1050, 860], [1290, 1140]]),
+  makeEdge('e_reg_mb_ts', 'term_south', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[360, 1080], [920, 1260]], {
     isBridge: true,
   }),
+  makeEdge('e_reg_pc_tn', 'term_north', 'vil_pinecrest', 'rural2', 'pinecrest', [[-60, -1120], [-220, -1450]]),
+  makeEdge('e_reg_pc_gv', 'vil_pinecrest', 'vil_greenvale', 'rural2', 'pinecrest', [[-880, -1680], [-1280, -1540]]),
+  makeEdge('e_reg_pc_hc', 'vil_pinecrest', 'vil_hillcrest', 'rural2', 'hillcrest', [[480, -1620], [1120, -1380]], {
+    isBridge: true,
+  }),
+  makeEdge('e_reg_or_ts', 'term_south', 'vil_oakridge', 'rural2', 'oakridge', [[40, 1160], [190, 1460]], {
+    isBridge: true,
+  }),
+  makeEdge('e_reg_or_mb', 'vil_oakridge', 'vil_meadowbrook', 'rural2', 'meadowbrook', [[760, 1660], [1180, 1520]]),
+  makeEdge('e_reg_or_rb', 'vil_oakridge', 'vil_riverbend', 'rural2', 'riverbend', [[-560, 1560], [-1380, 1040]]),
 ];
 
 export const EDGE_MAP = new Map<string, WorldEdge>(WORLD_EDGES.map((e) => [e.id, e]));
@@ -409,22 +421,22 @@ export function registerWorldTerrainGrading(): void {
       radius: node.kind === 'terminal' ? 68 : node.kind === 'square' ? (node.squareRadius || 28) + 4 : 24,
     });
 
-    // Also add terminal offset apron surface disc (terminals sit 52m outside node)
+    // Also add enlarged American Terminal offset apron surface disc (plazas sit 68m outside node)
     if (node.kind === 'terminal') {
-      const offX = node.id === 'term_west' ? -52 : node.id === 'term_east' ? 52 : 0;
-      const offZ = node.id === 'term_north' ? -52 : node.id === 'term_south' ? 52 : 0;
+      const offX = node.id === 'term_west' ? -68 : node.id === 'term_east' ? 68 : 0;
+      const offZ = node.id === 'term_north' ? -68 : node.id === 'term_south' ? 68 : 0;
       Terrain.addDisc({
         x: node.x + offX,
         z: node.z + offZ,
-        radius: 52,
-        blendWidth: 26,
+        radius: 68,
+        blendWidth: 28,
         targetY: node.y,
       });
       addSurfaceDisc({
         x: node.x + offX,
         y: node.y,
         z: node.z + offZ,
-        radius: 48,
+        radius: 64,
       });
     }
   }

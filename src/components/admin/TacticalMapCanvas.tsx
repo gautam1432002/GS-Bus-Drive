@@ -48,7 +48,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
   const routes = useGameStore((s) => s.routes);
   const mapVersion = useMapStore((s) => s.mapVersion);
 
-  const [zoom, setZoom] = useState(0.32);
+  const [zoom, setZoom] = useState(0.24);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoverSnap, setHoverSnap] = useState<RoadStopSnapResult | null>(null);
   const dragRef = useRef<{ active: boolean; moved: boolean; lx: number; ly: number }>({
@@ -100,7 +100,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       // Subtle metro basin ring
       ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
       ctx.beginPath();
-      ctx.ellipse(toX(0), toY(0), 780 * zoom, 680 * zoom, 0, 0, Math.PI * 2);
+      ctx.ellipse(toX(0), toY(0), 920 * zoom, 820 * zoom, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Curving River
@@ -108,9 +108,9 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
       ctx.lineWidth = Math.max(4, 52 * zoom);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      for (let z = -1700; z <= 1700; z += 60) {
+      for (let z = -2600; z <= 2600; z += 80) {
         const rx = getRiverCenterX(z);
-        if (z === -1700) ctx.moveTo(toX(rx), toY(z));
+        if (z === -2600) ctx.moveTo(toX(rx), toY(z));
         else ctx.lineTo(toX(rx), toY(z));
       }
       ctx.stroke();
@@ -507,7 +507,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         }}
         onWheel={(e) => {
           e.preventDefault();
-          setZoom((z) => Math.max(0.16, Math.min(1.6, z * (e.deltaY > 0 ? 0.88 : 1.14))));
+          setZoom((z) => Math.max(0.11, Math.min(1.6, z * (e.deltaY > 0 ? 0.88 : 1.14))));
         }}
         className={`w-full h-full block ${
           mapMode === 'place-stop' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
@@ -531,7 +531,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
           <ZoomIn className="w-4 h-4" />
         </button>
         <button
-          onClick={() => setZoom((z) => Math.max(0.16, z * 0.8))}
+          onClick={() => setZoom((z) => Math.max(0.11, z * 0.8))}
           className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
           title="Zoom Out"
         >
@@ -539,7 +539,7 @@ export const TacticalMapCanvas: React.FC<TacticalMapCanvasProps> = ({
         </button>
         <button
           onClick={() => {
-            setZoom(0.32);
+            setZoom(0.24);
             setPan({ x: 0, y: 0 });
           }}
           className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"

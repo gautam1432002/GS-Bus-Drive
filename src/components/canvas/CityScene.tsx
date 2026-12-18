@@ -315,8 +315,8 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
     if (fog) {
       gsap.to(fog.color, { r: targetFog.r, g: targetFog.g, b: targetFog.b, duration: 1.1 });
       gsap.to(fog, {
-        near: timeOfDay === 0 ? 380 : timeOfDay === 1 ? 300 : 250,
-        far: timeOfDay === 0 ? 1820 : timeOfDay === 1 ? 1680 : 1560,
+        near: timeOfDay === 0 ? 520 : timeOfDay === 1 ? 420 : 340,
+        far: timeOfDay === 0 ? 2650 : timeOfDay === 1 ? 2450 : 2280,
         duration: 1.1,
       });
     }
@@ -550,7 +550,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
 
   return (
     <>
-      <fog attach="fog" args={[0xc5e1f5, 380, 1820]} />
+      <fog attach="fog" args={[0xc5e1f5, 520, 2650]} />
       <hemisphereLight ref={hemiRef} args={[0xcbe5ff, 0x3b4834, 0.68]} />
       <directionalLight
         ref={sunRef}
@@ -569,7 +569,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
       />
 
       <mesh ref={skyMeshRef} material={skySetup.material} renderOrder={-1}>
-        <sphereGeometry args={[2100, 28, 18]} />
+        <sphereGeometry args={[3200, 28, 18]} />
       </mesh>
 
       <group ref={worldRootRef} />
@@ -589,7 +589,7 @@ export const CityScene: React.FC<InnerProps> = ({ keysRef }) => {
     <Canvas
       shadows={graphicsQuality > 0}
       dpr={dpr}
-      camera={{ position: [0, 60, 140], fov: 56, near: 0.5, far: 2800 }}
+      camera={{ position: [0, 60, 140], fov: 56, near: 0.5, far: 3900 }}
       gl={{
         antialias: true,
         powerPreference: 'high-performance',
