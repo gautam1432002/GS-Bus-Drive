@@ -480,27 +480,44 @@ export function buildRoadNetworkMeshes(): THREE.Group {
       }
     }
 
-    // 6. Crisp Lane Dashes & Centerlines at roadY + 0.045m
-    const lanesPerSide = spec.lanes / 2;
-    for (let i = 1; i < activeSamples.length - 1; i++) {
-      const sp = activeSamples[i];
-      const yaw = Math.atan2(sp.tx, sp.tz);
-
-      if (spec.medianWidth < 0.2 && i % 2 === 0) {
-        dummy.position.set(sp.x, sp.y + 0.045, sp.z);
-        dummy.rotation.set(-Math.PI / 2, 0, yaw);
-        dummy.scale.set(0.22, 5.2, 1);
-        dummy.updateMatrix();
-        dashMatricesYellow.push(dummy.matrix.clone());
+    // 6. American MUTCD Road Markings (Double Yellow Centerline, Divided Yellow Median Edge, White Outer Edge & 3m/9m Dashes)
+    if (spec.medianWidth < 0.2) {
+      // Double solid yellow centerline separating opposing traffic
+      for (const sOff of [-0.16, 0.16]) {
+        const yLine = createLoftedRibbon(activeSamples, sOff - 0.065, sOff + 0.065, 0.045, 0.045, 1, 0.1);
+        group.add(new THREE.Mesh(yLine, yellowMarkMat));
       }
+    } else {
+      // Continuous yellow left-edge line flanking divided medians
+      for (const side of [-1, 1]) {
+        const lat = side * (spec.medianWidth * 0.5 + 0.18);
+        const yEdge = createLoftedRibbon(activeSamples, lat - 0.075, lat + 0.075, 0.045, 0.045, 1, 0.1);
+        group.add(new THREE.Mesh(yEdge, yellowMarkMat));
+      }
+    }
 
-      if (lanesPerSide > 1 && i % 2 === 0) {
+    // Solid white outer shoulder/edge lines along both outer road margins
+    for (const side of [-1, 1]) {
+      const edgeLat = side * (roadHalfW - 0.18);
+      const wEdge = createLoftedRibbon(activeSamples, edgeLat - 0.07, edgeLat + 0.07, 0.045, 0.045, 1, 0.1);
+      group.add(new THREE.Mesh(wEdge, whiteMarkMat));
+    }
+
+    // White dashed lane dividers (3m dash / 9m gap = 12m arc period)
+    const lanesPerSide = spec.lanes / 2;
+    if (lanesPerSide > 1) {
+      let nextDashS = 0;
+      for (let i = 1; i < activeSamples.length - 1; i++) {
+        const sp = activeSamples[i];
+        if (sp.s < nextDashS) continue;
+        nextDashS = sp.s + 12.0; // 3m dash + 9m gap
+        const yaw = Math.atan2(sp.tx, sp.tz);
         for (const side of [-1, 1]) {
           for (let l = 1; l < lanesPerSide; l++) {
             const lat = spec.medianWidth * 0.5 + l * spec.laneWidth;
             dummy.position.set(sp.x + sp.nx * side * lat, sp.y + 0.045, sp.z + sp.nz * side * lat);
             dummy.rotation.set(-Math.PI / 2, 0, yaw);
-            dummy.scale.set(0.18, 4.4, 1);
+            dummy.scale.set(0.16, 3.0, 1);
             dummy.updateMatrix();
             dashMatricesWhite.push(dummy.matrix.clone());
           }

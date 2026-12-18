@@ -322,7 +322,6 @@ export function buildDistrictArchitecture(
   });
   const signPostMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.65 });
   const milePostMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
-  const hwyBoardMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.45 });
 
   for (const vc of villageCenters) {
     // 1. Cottages & civic stone halls
@@ -424,44 +423,6 @@ export function buildDistrictArchitecture(
     const vLbl = createLabelSprite(vc.title, 22, '#ecfccb', '#14532d');
     vLbl.position.set(vc.x, y + 16, vc.z);
     group.add(vLbl);
-  }
-
-  // G. Highway Overhead Gantries & Kilometer Milestones along Regional & Ring Bypass Corridors
-  for (const edge of WORLD_EDGES) {
-    if (edge.roadClass !== 'rural2' && edge.roadClass !== 'highway4') continue;
-    const { samples, length } = getEdgeSpline(edge.id);
-    if (samples.length < 6) continue;
-
-    // Milepost markers every ~240m
-    for (let s = 140; s < length - 120; s += 240) {
-      const idx = Math.min(samples.length - 1, Math.floor((s / length) * (samples.length - 1)));
-      const sp = samples[idx];
-      const lat = edge.roadClass === 'highway4' ? 11.2 : 5.4;
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.05, 0.16), milePostMat);
-      post.position.set(sp.x + sp.nx * lat, sp.y + 0.52, sp.z + sp.nz * lat);
-      post.rotation.y = Math.atan2(sp.tx, sp.tz);
-      group.add(post);
-    }
-
-    // Green Highway Directional Portal Sign halfway along rural highways
-    if (edge.roadClass === 'rural2') {
-      const mid = samples[Math.floor(samples.length * 0.45)];
-      const yaw = Math.atan2(mid.tx, mid.tz);
-      const portal = new THREE.Group();
-      portal.position.set(mid.x, mid.y, mid.z);
-      portal.rotation.y = yaw;
-      [-5.8, 5.8].forEach((px) => {
-        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.2, 8), signPostMat);
-        p.position.set(px, 3.1, 0);
-        portal.add(p);
-      });
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.28, 0.28), signPostMat);
-      beam.position.set(0, 5.9, 0);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.4, 0.16), hwyBoardMat);
-      board.position.set(0, 5.4, 0.18);
-      portal.add(beam, board);
-      group.add(portal);
-    }
   }
 
   return {

@@ -389,7 +389,7 @@ export function getContactShadowTexture(): THREE.CanvasTexture {
 }
 
 export function getBusBayMarkingTexture(): THREE.CanvasTexture {
-  const key = 'bus_bay_stencil';
+  const key = 'bus_bay_stencil_mutcd';
   const existing = SINGLE_TEX_CACHE.get(key);
   if (existing) return existing;
 
@@ -399,17 +399,35 @@ export function getBusBayMarkingTexture(): THREE.CanvasTexture {
   const ctx = cv.getContext('2d')!;
 
   ctx.clearRect(0, 0, cv.width, cv.height);
-  ctx.strokeStyle = 'rgba(255, 194, 14, 0.9)';
-  ctx.lineWidth = 6;
-  ctx.setLineDash([20, 14]);
+
+  // Diagonal hatched yellow bay warning zone strips on entry/exit ends
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+  ctx.lineWidth = 7;
+  for (let x = -40; x < 110; x += 24) {
+    ctx.beginPath();
+    ctx.moveTo(x, 12);
+    ctx.lineTo(x + 36, 116);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cv.width - 110 + x + 40, 12);
+    ctx.lineTo(cv.width - 110 + x + 76, 116);
+    ctx.stroke();
+  }
+
+  // Outer dashed white/yellow MUTCD transit lane boundary
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+  ctx.lineWidth = 5;
+  ctx.setLineDash([22, 14]);
   ctx.strokeRect(8, 10, cv.width - 16, cv.height - 20);
   ctx.setLineDash([]);
 
-  ctx.fillStyle = 'rgba(255, 224, 102, 0.92)';
-  ctx.font = 'bold 54px Inter, Arial, sans-serif';
+  // Crisp American "BUS ONLY" legend
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+  ctx.font = 'bold 52px Inter, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('BUS BAY', cv.width / 2, cv.height / 2 + 2);
+  ctx.fillText('BUS ONLY', cv.width / 2, cv.height / 2 + 2);
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ROAD_CLASS_SPECS } from '../../store/constants';
 import { WORLD_EDGES, WORLD_NODES, getEdgeSpline } from './WorldGraph';
 
 export type SignalLightState = 'go' | 'slow' | 'stop';
@@ -10,37 +11,45 @@ export interface SignalQueryResult {
   isSquare: boolean;
 }
 
-const DISTRICT_SIGN_CACHE = new Map<string, THREE.CanvasTexture>();
-function getDistrictSignTexture(title: string): THREE.CanvasTexture {
-  const existing = DISTRICT_SIGN_CACHE.get(title);
+const STREET_BLADES: Record<string, string> = {
+  downtown: 'CENTRAL BLVD',
+  commercial: 'MARKET AVE',
+  tech: 'TECH CORRIDOR PKWY',
+  waterfront: 'BAYVIEW PKWY',
+  residential: 'OAKWOOD BLVD',
+  industrial: 'LOGISTICS HWY',
+  suburban: 'WESTFIELD DR',
+};
+
+const STREET_BLADE_CACHE = new Map<string, THREE.CanvasTexture>();
+function getStreetBladeTexture(title: string): THREE.CanvasTexture {
+  const existing = STREET_BLADE_CACHE.get(title);
   if (existing) return existing;
   const cv = document.createElement('canvas');
   cv.width = 512;
-  cv.height = 112;
+  cv.height = 96;
   const ctx = cv.getContext('2d')!;
   ctx.fillStyle = '#065f46';
-  ctx.fillRect(0, 0, 512, 112);
-  ctx.strokeStyle = '#ecfdf5';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(6, 6, 500, 100);
+  ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(5, 5, 502, 86);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 34px Inter, Arial, sans-serif';
+  ctx.font = 'bold 38px Inter, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title.toUpperCase(), 256, 56, 468);
+  ctx.fillText(title.toUpperCase(), 256, 49, 470);
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.userData = { shared: true };
-  DISTRICT_SIGN_CACHE.set(title, tex);
+  STREET_BLADE_CACHE.set(title, tex);
   return tex;
 }
 
 /**
  * Multi-phase synchronized signal timing with green-wave offsets and All-Red clearance.
- * Phase A (NS-dominant): Green -> Amber -> All-Red
- * Phase B (EW-dominant): All-Red -> Green -> Amber -> All-Red
  */
 export function getSignalState(
   nodeId: string,
@@ -86,9 +95,9 @@ interface GantryHead {
   nodeId: string;
   tx: number;
   tz: number;
-  redMesh: THREE.Mesh;
-  amberMesh: THREE.Mesh;
-  greenMesh: THREE.Mesh;
+  redMeshes: THREE.Mesh[];
+  amberMeshes: THREE.Mesh[];
+  greenMeshes: THREE.Mesh[];
   countdownCtx?: CanvasRenderingContext2D;
   countdownTex?: THREE.CanvasTexture;
   lastSec: number;
@@ -124,27 +133,31 @@ export class SignalVisualController {
     this.group = new THREE.Group();
     this.heads = [];
 
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.4, metalness: 0.74 });
-    const housingMat = new THREE.MeshStandardMaterial({ color: 0x0f1318, roughness: 0.45, metalness: 0.45 });
-    const lensGeo = new THREE.SphereGeometry(0.24, 12, 10);
-    const hoodGeo = new THREE.CylinderGeometry(0.29, 0.29, 0.28, 12, 1, true, -Math.PI * 0.65, Math.PI * 1.3);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a313b, roughness: 0.38, metalness: 0.78 });
+    const housingYellowMat = new THREE.MeshStandardMaterial({ color: 0xd99b16, roughness: 0.35, metalness: 0.15 });
+    const backplateMat = new THREE.MeshStandardMaterial({ color: 0x0f1318, roughness: 0.5, metalness: 0.3 });
+    const lensGeo = new THREE.SphereGeometry(0.22, 12, 10);
+    const hoodGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.28, 12, 1, true, -Math.PI * 0.65, Math.PI * 1.3);
 
-    const addSignalPod = (parent: THREE.Group, x: number, y: number, z: number) => {
-      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.98, 0.46), housingMat);
-      pod.position.set(x, y, z);
-      parent.add(pod);
+    const addAmericanSignalHead = (parent: THREE.Group, x: number, y: number, z: number) => {
+      // Matte black backplate frame behind yellow MUTCD signal body + hooded visors
+      const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.88, 2.05, 0.08), backplateMat);
+      backplate.position.set(x, y, z - 0.12);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.66, 1.85, 0.42), housingYellowMat);
+      body.position.set(x, y, z);
+      parent.add(backplate, body);
 
       const rLens = new THREE.Mesh(lensGeo, this.offMat);
-      rLens.position.set(x, y + 0.56, z + 0.24);
+      rLens.position.set(x, y + 0.54, z + 0.21);
       const aLens = new THREE.Mesh(lensGeo, this.offMat);
-      aLens.position.set(x, y, z + 0.24);
+      aLens.position.set(x, y, z + 0.21);
       const gLens = new THREE.Mesh(lensGeo, this.offMat);
-      gLens.position.set(x, y - 0.56, z + 0.24);
+      gLens.position.set(x, y - 0.54, z + 0.21);
 
-      for (const ly of [y + 0.56, y, y - 0.56]) {
-        const hood = new THREE.Mesh(hoodGeo, housingMat);
+      for (const ly of [y + 0.54, y, y - 0.54]) {
+        const hood = new THREE.Mesh(hoodGeo, backplateMat);
         hood.rotation.x = Math.PI / 2;
-        hood.position.set(x, ly + 0.04, z + 0.3);
+        hood.position.set(x, ly + 0.04, z + 0.28);
         parent.add(hood);
       }
 
@@ -155,10 +168,11 @@ export class SignalVisualController {
     for (const node of WORLD_NODES) {
       if (node.kind !== 'signal' && node.kind !== 'square') continue;
       const isSq = node.kind === 'square';
-      const dist = isSq ? (node.squareRadius || 28) + 4.5 : 16.5;
+      const dist = isSq ? (node.squareRadius || 28) + 4.5 : 17.5;
 
       const connected = WORLD_EDGES.filter((e) => e.from === node.id || e.to === node.id);
       for (const edge of connected) {
+        const spec = ROAD_CLASS_SPECS[edge.roadClass];
         const isFrom = edge.from === node.id;
         const { samples } = getEdgeSpline(edge.id);
         const sp = isFrom ? samples[1] : samples[samples.length - 2];
@@ -167,6 +181,7 @@ export class SignalVisualController {
         const appTx = -outX;
         const appTz = -outZ;
         const yaw = Math.atan2(outX, outZ);
+        const roadHalfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5;
 
         const gx = node.x + outX * dist;
         const gz = node.z + outZ * dist;
@@ -175,42 +190,54 @@ export class SignalVisualController {
         gantry.position.set(gx, node.y, gz);
         gantry.rotation.y = yaw;
 
+        // Approaching lanes occupy local -X side (since local +Z points OUT toward oncoming traffic,
+        // and facing -Z into the junction puts right-hand curb on local -X!)
+        const redMeshes: THREE.Mesh[] = [];
+        const amberMeshes: THREE.Mesh[] = [];
+        const greenMeshes: THREE.Mesh[] = [];
+
         if (isSq) {
-          // Architectural Powder-Coated Portal Truss Gantry with Gussets, Wayfinding Sign & 256x256 Digital Timer
-          const span = 16.4;
+          // Full-span American Portal Truss over Grand Square approaches
+          const span = Math.max(16.5, roadHalfW * 2 + 2.5);
           [-span * 0.5, span * 0.5].forEach((px, sideIdx) => {
-            const flange = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.25, 0.95), steelMat);
-            flange.position.set(px, 0.125, 0);
-            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 7.0, 12), steelMat);
-            post.position.set(px, 3.5, 0);
+            const flange = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.28, 0.95), steelMat);
+            flange.position.set(px, 0.14, 0);
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 7.1, 12), steelMat);
+            post.position.set(px, 3.55, 0);
             post.castShadow = true;
             const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.22), steelMat);
-            gusset.position.set(px + (sideIdx === 0 ? 0.85 : -0.85), 5.95, 0);
+            gusset.position.set(px + (sideIdx === 0 ? 0.85 : -0.85), 6.0, 0);
             gusset.rotation.z = sideIdx === 0 ? -0.78 : 0.78;
             gantry.add(flange, post, gusset);
           });
 
-          const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.9, 0.55, 0.62), steelMat);
+          const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.9, 0.48, 0.54), steelMat);
           mainBeam.position.set(0, 6.85, 0);
           mainBeam.castShadow = true;
-          const upperCord = new THREE.Mesh(new THREE.BoxGeometry(span + 0.5, 0.18, 0.45), steelMat);
+          const upperCord = new THREE.Mesh(new THREE.BoxGeometry(span + 0.5, 0.18, 0.42), steelMat);
           upperCord.position.set(0, 7.35, 0);
           gantry.add(mainBeam, upperCord);
 
-          // Overhead illuminated green district signboard
+          // Green illuminated MUTCD street name blade
+          const bladeTitle = STREET_BLADES[edge.district] || node.name;
           const signMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(5.6, 1.2),
-            new THREE.MeshBasicMaterial({
-              map: getDistrictSignTexture(node.name),
-              toneMapped: false,
-            })
+            new THREE.PlaneGeometry(5.6, 1.05),
+            new THREE.MeshBasicMaterial({ map: getStreetBladeTexture(bladeTitle), toneMapped: false })
           );
-          signMesh.position.set(3.8, 6.1, 0.34);
+          signMesh.position.set(3.4, 6.85, 0.3);
           gantry.add(signMesh);
 
-          const { rLens, aLens, gLens } = addSignalPod(gantry, -3.8, 5.75, 0);
+          // Lane-aligned American yellow-and-black signal heads over approaching lanes (left -X)
+          const lanesPerSide = spec.lanes / 2;
+          for (let l = 0; l < Math.min(2, lanesPerSide); l++) {
+            const hx = -(spec.medianWidth * 0.5 + (l + 0.5) * spec.laneWidth);
+            const h = addAmericanSignalHead(gantry, hx, 5.45, 0);
+            redMeshes.push(h.rLens);
+            amberMeshes.push(h.aLens);
+            greenMeshes.push(h.gLens);
+          }
 
-          // High-resolution 256x256 digital LED countdown screen
+          // Large 256x256 LED digital countdown screen beside primary signal head
           const cv = document.createElement('canvas');
           cv.width = 256;
           cv.height = 256;
@@ -219,50 +246,71 @@ export class SignalVisualController {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 4;
 
-          const frame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 0.36), housingMat);
-          frame.position.set(-0.6, 5.75, 0.08);
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.75, 0.36), backplateMat);
+          frame.position.set(-0.6, 5.55, 0.08);
           const timerPanel = new THREE.Mesh(
-            new THREE.PlaneGeometry(2.0, 1.6),
+            new THREE.PlaneGeometry(1.9, 1.55),
             new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })
           );
-          timerPanel.position.set(-0.6, 5.75, 0.28);
+          timerPanel.position.set(-0.6, 5.55, 0.28);
           gantry.add(frame, timerPanel);
 
           this.heads.push({
             nodeId: node.id,
             tx: appTx,
             tz: appTz,
-            redMesh: rLens,
-            amberMesh: aLens,
-            greenMesh: gLens,
+            redMeshes,
+            amberMeshes,
+            greenMeshes,
             countdownCtx: ctx,
             countdownTex: tex,
             lastSec: -1,
             lastState: '',
           });
         } else {
-          // Arterial Smart Cantilever Mast with Base Flange, Gusset & Hooded Signal Pod
-          const flange = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 0.75), steelMat);
-          flange.position.set(-7.6, 0.11, 0);
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 6.4, 10), steelMat);
-          post.position.set(-7.6, 3.2, 0);
-          post.castShadow = true;
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.24, 0.24), steelMat);
-          arm.position.set(-4.8, 6.05, 0);
-          const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 0.16), steelMat);
-          gusset.position.set(-6.9, 5.35, 0);
-          gusset.rotation.z = -0.78;
-          gantry.add(flange, post, arm, gusset);
+          // Modern American Cantilevered Mast-Arm Gantry anchored cleanly on right curb (-X)
+          const poleX = -(roadHalfW + 1.4);
+          const armLen = Math.min(13.5, roadHalfW + 2.8);
 
-          const { rLens, aLens, gLens } = addSignalPod(gantry, -3.2, 5.25, 0);
+          const basePed = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.55, 8), steelMat);
+          basePed.position.set(poleX, 0.27, 0);
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 6.9, 12), steelMat);
+          mast.position.set(poleX, 3.45, 0);
+          mast.castShadow = true;
+
+          // Long horizontal tapered mast arm extending over approaching lanes
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.19, armLen, 10), steelMat);
+          arm.rotation.z = -Math.PI / 2;
+          arm.position.set(poleX + armLen * 0.5, 6.55, 0);
+          arm.castShadow = true;
+          gantry.add(basePed, mast, arm);
+
+          // Illuminated green MUTCD street name blade along the mast arm
+          const bladeTitle = STREET_BLADES[edge.district] || node.name;
+          const blade = new THREE.Mesh(
+            new THREE.PlaneGeometry(4.4, 0.85),
+            new THREE.MeshBasicMaterial({ map: getStreetBladeTexture(bladeTitle), toneMapped: false })
+          );
+          blade.position.set(poleX + armLen * 0.34, 6.55, 0.22);
+          gantry.add(blade);
+
+          // Suspended American yellow-and-black hooded signal heads directly over lanes
+          const lanesPerSide = spec.lanes / 2;
+          for (let l = 0; l < Math.min(2, lanesPerSide); l++) {
+            const hx = -(spec.medianWidth * 0.5 + (l + 0.5) * spec.laneWidth);
+            const h = addAmericanSignalHead(gantry, hx, 5.45, 0);
+            redMeshes.push(h.rLens);
+            amberMeshes.push(h.aLens);
+            greenMeshes.push(h.gLens);
+          }
 
           this.heads.push({
             nodeId: node.id,
             tx: appTx,
             tz: appTz,
-            redMesh: rLens,
-            amberMesh: aLens,
-            greenMesh: gLens,
+            redMeshes,
+            amberMeshes,
+            greenMeshes,
             lastSec: -1,
             lastState: '',
           });
@@ -278,9 +326,12 @@ export class SignalVisualController {
       const res = getSignalState(h.nodeId, h.tx, h.tz, simTime, cycleSpeed);
       if (res.state !== h.lastState) {
         h.lastState = res.state;
-        h.redMesh.material = res.state === 'stop' ? this.redOnMat : this.offMat;
-        h.amberMesh.material = res.state === 'slow' ? this.amberOnMat : this.offMat;
-        h.greenMesh.material = res.state === 'go' ? this.greenOnMat : this.offMat;
+        const rMat = res.state === 'stop' ? this.redOnMat : this.offMat;
+        const aMat = res.state === 'slow' ? this.amberOnMat : this.offMat;
+        const gMat = res.state === 'go' ? this.greenOnMat : this.offMat;
+        h.redMeshes.forEach((m) => (m.material = rMat));
+        h.amberMeshes.forEach((m) => (m.material = aMat));
+        h.greenMeshes.forEach((m) => (m.material = gMat));
       }
 
       if (h.countdownCtx && h.countdownTex && res.countdown !== h.lastSec) {
