@@ -133,20 +133,26 @@ export function buildRegionalLandmarks(): AnimatedLandmarks {
   const stX = -480;
   const stZ = -410;
   const stY = Terrain.getTerrainHeight(stX, stZ);
+  const stadiumApron = new THREE.Mesh(
+    new THREE.CylinderGeometry(46, 47, 0.35, 36),
+    walkMat
+  );
+  stadiumApron.position.set(stX, stY + 0.05, stZ);
+  stadiumApron.receiveShadow = true;
   const stadiumBowl = new THREE.Mesh(
     new THREE.CylinderGeometry(36, 30, 14, 32, 1, true),
     new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.65, side: THREE.DoubleSide })
   );
-  stadiumBowl.position.set(stX, stY + 7, stZ);
+  stadiumBowl.position.set(stX, stY + 7.2, stZ);
   stadiumBowl.castShadow = true;
   const pitch = new THREE.Mesh(
     new THREE.CylinderGeometry(29.5, 29.5, 0.3, 32),
     new THREE.MeshStandardMaterial({ color: 0x3b8c42, roughness: 0.9 })
   );
-  pitch.position.set(stX, stY + 0.3, stZ);
+  pitch.position.set(stX, stY + 0.35, stZ);
   const stLbl = createLabelSprite('Metro Stadium', 20);
   stLbl.position.set(stX, stY + 20, stZ);
-  group.add(stadiumBowl, pitch, stLbl);
+  group.add(stadiumApron, stadiumBowl, pitch, stLbl);
 
   /* ---- SIDEWALK PEDESTRIANS ---- */
   const pedestrians: { mesh: THREE.Group; originX: number; originZ: number; phase: number; axis: 0 | 1 }[] = [];

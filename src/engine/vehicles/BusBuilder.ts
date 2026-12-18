@@ -340,20 +340,22 @@ export function buildProceduralBus(opts: {
     }
   }
 
-  // 2. Sculpted Roof Shell & Aerodynamic EV / HVAC Pod
+  // 2. Sculpted Roof Shell with Curved Front Aero Brow & Low-Profile HVAC Pod
   const roofShape = new THREE.Shape();
-  roofShape.moveTo(-halfL + 0.22, roofY - 0.24);
-  roofShape.lineTo(halfL - 0.42, roofY - 0.24);
-  roofShape.quadraticCurveTo(halfL - 0.12, roofY - 0.06, halfL - 0.34, roofY);
-  roofShape.lineTo(-halfL + 0.32, roofY);
-  roofShape.quadraticCurveTo(-halfL + 0.08, roofY - 0.08, -halfL + 0.22, roofY - 0.24);
+  roofShape.moveTo(-halfL + 0.24, roofY - 0.24);
+  roofShape.lineTo(halfL - 0.45, roofY - 0.24);
+  roofShape.quadraticCurveTo(halfL - 0.04, roofY - 0.22, halfL - 0.14, roofY - 0.02);
+  roofShape.quadraticCurveTo(halfL - 0.28, roofY + 0.05, halfL - 0.65, roofY + 0.04);
+  roofShape.lineTo(-halfL + 0.42, roofY + 0.04);
+  roofShape.quadraticCurveTo(-halfL + 0.08, roofY - 0.04, -halfL + 0.24, roofY - 0.24);
 
   const roofExtrude = new THREE.ExtrudeGeometry(roofShape, {
     depth: W - 0.18,
     bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize: 0.05,
-    bevelSegments: 2,
+    bevelThickness: 0.065,
+    bevelSize: 0.055,
+    bevelSegments: 3,
+    curveSegments: 10,
   });
   roofExtrude.rotateY(Math.PI / 2);
   roofExtrude.translate(-(W - 0.18) / 2, 0, 0);
@@ -362,10 +364,10 @@ export function buildProceduralBus(opts: {
   chassis.add(roofMesh);
 
   // Sleek tapered HVAC pod & roof rails
-  addBox(W * 0.58, 0.22, L * 0.3, roofMat, 0, roofY + 0.12, L * 0.06);
-  addBox(W * 0.44, 0.08, L * 0.24, darkTrimMat, 0, roofY + 0.24, L * 0.06, false);
+  addBox(W * 0.56, 0.2, L * 0.3, roofMat, 0, roofY + 0.14, L * 0.06);
+  addBox(W * 0.42, 0.07, L * 0.24, darkTrimMat, 0, roofY + 0.25, L * 0.06, false);
   [-1, 1].forEach((s) => {
-    addBox(0.06, 0.05, L - 1.4, chromeMat, s * (W * 0.42), roofY + 0.04, 0, false);
+    addBox(0.06, 0.05, L - 1.5, chromeMat, s * (W * 0.42), roofY + 0.07, 0, false);
   });
   // Interior ceiling warm LED strip
   addBox(0.45, 0.04, L - 1.8, interiorLightMaterial, 0, roofY - 0.27, 0, false);
@@ -453,11 +455,12 @@ export function buildProceduralBus(opts: {
     wipers.push({ pivot, baseAngle });
   });
 
-  // 6. Full Lighting Rig (toneMapped=false emissives for crisp bloom)
+  // 6. Full Lighting Rig (toneMapped=false emissives + DRL light bars + side amber markers)
   [-1, 1].forEach((side) => {
-    // Headlight housing + lens + DRL strip
-    addBox(0.5, 0.2, 0.06, darkTrimMat, side * (W * 0.35), 0.86, -halfL - 0.03, false);
-    addBox(0.42, 0.14, 0.07, headlightMaterial, side * (W * 0.35), 0.86, -halfL - 0.05, false);
+    // Headlight housing + lens + LED DRL strip
+    addBox(0.52, 0.22, 0.06, darkTrimMat, side * (W * 0.35), 0.86, -halfL - 0.03, false);
+    addBox(0.44, 0.12, 0.07, headlightMaterial, side * (W * 0.35), 0.87, -halfL - 0.05, false);
+    addBox(0.46, 0.035, 0.07, headlightMaterial, side * (W * 0.35), 0.77, -halfL - 0.05, false);
     // Tail lights + brake + reverse
     addBox(0.46, 0.34, 0.05, darkTrimMat, side * (W * 0.36), 0.96, halfL + 0.02, false);
     addBox(0.38, 0.16, 0.07, brakeMaterial, side * (W * 0.36), 1.02, halfL + 0.04, false);
@@ -466,6 +469,11 @@ export function buildProceduralBus(opts: {
     const indMat = side < 0 ? leftIndicatorMaterial : rightIndicatorMaterial;
     addBox(0.18, 0.13, 0.08, indMat, side * (W * 0.45), 0.86, -halfL - 0.04, false);
     addBox(0.18, 0.13, 0.08, indMat, side * (W * 0.45), 1.02, halfL + 0.04, false);
+
+    // Side amber skirt marker lamps
+    for (const mz of [-halfL + 1.2, 0, halfL - 1.2]) {
+      addBox(0.03, 0.06, 0.16, indMat, side * (W / 2), 0.56, mz, false);
+    }
   });
 
   let headlightSpot: THREE.SpotLight | undefined;

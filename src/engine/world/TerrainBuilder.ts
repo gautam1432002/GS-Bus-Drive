@@ -248,10 +248,21 @@ class TerrainSystem {
       }
       pos.setY(i, y);
 
-      if (y < -0.45) {
-        col.setHex(0x8c8168);
+      // Natural multi-biome coloring: urban stone/concrete basin, Central Park lawn, rocky riverbanks & rolling hills
+      const inPark = x > -460 && x < -40 && z > 20 && z < 390;
+      const metroEdge = Math.max(Math.abs(x) / 735, Math.abs(z) / 635);
+      const urbanMask = inPark ? 0 : 1 - THREE.MathUtils.smoothstep(metroEdge, 0.88, 1.06);
+
+      if (riverDx < 48) {
+        // Rocky sandy shingle riverbanks blending smoothly from riverbed (-3.5m) to bank edge
+        const bankT = THREE.MathUtils.smoothstep(riverDx, 26, 48);
+        col.setHex(0x6e6858).lerp(new THREE.Color(0x5b7245), bankT);
+      } else if (y < -0.45) {
+        col.setHex(0x8a7f66);
       } else if (y < 4) {
-        col.setHex(0x4b743c);
+        const grassCol = inPark ? 0x3b6d37 : 0x4b743c;
+        const urbanSlabCol = 0x7a7e84;
+        col.setHex(grassCol).lerp(new THREE.Color(urbanSlabCol), urbanMask * 0.82);
       } else if (y < 20) {
         const t = (y - 4) / 16;
         col.setHex(0x4b743c).lerp(new THREE.Color(0x617a40), t);

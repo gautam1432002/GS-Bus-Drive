@@ -310,7 +310,14 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
       },
     });
 
-    if (fog) gsap.to(fog.color, { r: targetFog.r, g: targetFog.g, b: targetFog.b, duration: 1.1 });
+    if (fog) {
+      gsap.to(fog.color, { r: targetFog.r, g: targetFog.g, b: targetFog.b, duration: 1.1 });
+      gsap.to(fog, {
+        near: timeOfDay === 0 ? 380 : timeOfDay === 1 ? 300 : 250,
+        far: timeOfDay === 0 ? 1820 : timeOfDay === 1 ? 1680 : 1560,
+        duration: 1.1,
+      });
+    }
     gsap.to(skySetup.uniforms.uTopColor.value, { r: targetTop.r, g: targetTop.g, b: targetTop.b, duration: 1.1 });
     gsap.to(skySetup.uniforms.uHorizonColor.value, { r: targetHor.r, g: targetHor.g, b: targetHor.b, duration: 1.1 });
     gsap.to(skySetup.uniforms.uSunColor.value, { r: targetSun.r, g: targetSun.g, b: targetSun.b, duration: 1.1 });
@@ -542,7 +549,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
 
   return (
     <>
-      <fog attach="fog" args={[0xc5e1f5, 340, 1800]} />
+      <fog attach="fog" args={[0xc5e1f5, 380, 1820]} />
       <hemisphereLight ref={hemiRef} args={[0xcbe5ff, 0x3b4834, 0.68]} />
       <directionalLight
         ref={sunRef}

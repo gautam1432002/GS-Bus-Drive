@@ -149,14 +149,14 @@ export function updateVehicleMechanics(
   const slopePitch = Math.atan2(hFront - hRear, wheelbase);
 
   const groundY = (hFront + hRear) * 0.5;
-  const roadBump = (groundY - dyn.prevGroundY) * 0.35;
+  const roadBump = THREE.MathUtils.clamp((groundY - dyn.prevGroundY) * 0.32, -0.06, 0.06);
   dyn.prevGroundY = groundY;
 
-  const targetPitch = slopePitch + THREE.MathUtils.clamp(-accel * 0.0052, -0.042, 0.042);
-  const targetRoll = THREE.MathUtils.clamp(steerInput * velocity * 0.0046, -0.058, 0.058);
+  const targetPitch = slopePitch + THREE.MathUtils.clamp(-accel * 0.0048, -0.038, 0.038);
+  const targetRoll = THREE.MathUtils.clamp(steerInput * velocity * 0.0044, -0.054, 0.054);
 
-  const springK = 36;
-  const dampC = 9.5;
+  const springK = 34;
+  const dampC = 11.0;
   dyn.pitchVel += ((targetPitch - dyn.pitch) * springK - dyn.pitchVel * dampC) * safeDt;
   dyn.pitch += dyn.pitchVel * safeDt;
 

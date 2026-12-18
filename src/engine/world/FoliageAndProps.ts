@@ -476,67 +476,135 @@ export function buildFoliageAndProps(timeOfDay: TimeOfDay): FoliagePropsResult {
   addInst(new THREE.PlaneGeometry(0.75, 0.95), new THREE.MeshBasicMaterial({ map: getBusStopSignTexture(), side: THREE.DoubleSide }), busStopMatrices);
   addInst(new THREE.BoxGeometry(0.14, 1.0, 0.14), delineatorMat, delineatorMatrices);
 
-  // 5. Multi-layered Instanced Trees (Park, Riverbanks, Countryside)
+  // 5. Organic Multi-Species Instanced Trees (Broadleaf Oak/Maple + 3-Tier Pine + Hedgerows)
   const rand = seededRand(8899);
-  const treeTransforms: { x: number; y: number; z: number; scale: number; rot: number }[] = [];
+  const broadleafTrees: { x: number; y: number; z: number; scale: number; rot: number; tint: number }[] = [];
+  const pineTrees: { x: number; y: number; z: number; scale: number; rot: number }[] = [];
 
   const canPlaceTree = (x: number, z: number): boolean => {
-    if (Math.abs(x - getRiverCenterX(z)) < 36) return false;
-    if (Math.hypot((x - PARK_LAKE_CENTER.x) / PARK_LAKE_CENTER.rx, (z - PARK_LAKE_CENTER.z) / PARK_LAKE_CENTER.rz) < 1.04) {
+    if (Math.abs(x - getRiverCenterX(z)) < 38) return false;
+    if (Math.hypot((x - PARK_LAKE_CENTER.x) / PARK_LAKE_CENTER.rx, (z - PARK_LAKE_CENTER.z) / PARK_LAKE_CENTER.rz) < 1.05) {
       return false;
     }
     for (const n of WORLD_NODES) {
-      const r = n.kind === 'square' ? (n.squareRadius || 30) + 12 : n.kind === 'terminal' ? 72 : 20;
+      const r = n.kind === 'square' ? (n.squareRadius || 30) + 12 : n.kind === 'terminal' ? 76 : 22;
       if (Math.hypot(x - n.x, z - n.z) < r) return false;
     }
     for (let i = 0; i < roadSamples.length; i += 2) {
-      if (Math.hypot(x - roadSamples[i].x, z - roadSamples[i].z) < 16) return false;
+      if (Math.hypot(x - roadSamples[i].x, z - roadSamples[i].z) < 17) return false;
     }
     return true;
   };
 
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 180; i++) {
     const x = -420 + rand() * 340;
     const z = 40 + rand() * 320;
     if (!canPlaceTree(x, z)) continue;
-    treeTransforms.push({ x, y: Terrain.getTerrainHeight(x, z), z, scale: 0.85 + rand() * 0.65, rot: rand() * Math.PI * 2 });
+    broadleafTrees.push({
+      x,
+      y: Terrain.getTerrainHeight(x, z),
+      z,
+      scale: 0.88 + rand() * 0.65,
+      rot: rand() * Math.PI * 2,
+      tint: rand(),
+    });
   }
 
-  for (let i = 0; i < 480; i++) {
-    const x = (rand() - 0.5) * 3100;
-    const z = (rand() - 0.5) * 3100;
-    if (Math.abs(x) < 220 && Math.abs(z) < 220 && rand() < 0.7) continue;
+  for (let i = 0; i < 540; i++) {
+    const x = (rand() - 0.5) * 3150;
+    const z = (rand() - 0.5) * 3150;
+    if (Math.abs(x) < 220 && Math.abs(z) < 220 && rand() < 0.72) continue;
     if (!canPlaceTree(x, z)) continue;
-    treeTransforms.push({ x, y: Terrain.getTerrainHeight(x, z), z, scale: 0.9 + rand() * 0.9, rot: rand() * Math.PI * 2 });
+    const y = Terrain.getTerrainHeight(x, z);
+    if (y > 6 || rand() < 0.36) {
+      pineTrees.push({ x, y, z, scale: 0.95 + rand() * 0.85, rot: rand() * Math.PI * 2 });
+    } else {
+      broadleafTrees.push({ x, y, z, scale: 0.9 + rand() * 0.8, rot: rand() * Math.PI * 2, tint: rand() });
+    }
   }
 
-  if (treeTransforms.length > 0) {
-    const count = treeTransforms.length;
-    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.36, 3.0, 7), trunkMat, count);
-    const crown1Inst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.3, 1), leafDarkMat, count);
-    const crown2Inst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.75, 1), leafMidMat, count);
+  if (broadleafTrees.length > 0) {
+    const n = broadleafTrees.length;
+    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.42, 3.2, 8), trunkMat, n);
+    const lobeAInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.15, 1), leafDarkMat, n);
+    const lobeBInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.72, 1), leafMidMat, n);
+    const lobeCInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.52, 1), leafMidMat, n);
 
-    treeTransforms.forEach((tr, i) => {
-      dummy.position.set(tr.x, tr.y + 1.5 * tr.scale, tr.z);
+    const col = new THREE.Color();
+    broadleafTrees.forEach((tr, i) => {
+      const s = tr.scale;
+      dummy.position.set(tr.x, tr.y + 1.55 * s, tr.z);
       dummy.rotation.set(0, tr.rot, 0);
-      dummy.scale.setScalar(tr.scale);
+      dummy.scale.setScalar(s);
       dummy.updateMatrix();
       trunkInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(tr.x, tr.y + 4.1 * tr.scale, tr.z);
+      dummy.position.set(tr.x, tr.y + 3.9 * s, tr.z);
+      dummy.scale.set(s * 1.12, s * 0.88, s * 1.05);
       dummy.updateMatrix();
-      crown1Inst.setMatrixAt(i, dummy.matrix);
+      lobeAInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(tr.x + 0.55 * tr.scale, tr.y + 5.3 * tr.scale, tr.z - 0.35 * tr.scale);
+      const cx1 = tr.x + Math.cos(tr.rot) * 1.15 * s;
+      const cz1 = tr.z + Math.sin(tr.rot) * 1.15 * s;
+      dummy.position.set(cx1, tr.y + 4.7 * s, cz1);
+      dummy.scale.setScalar(s);
       dummy.updateMatrix();
-      crown2Inst.setMatrixAt(i, dummy.matrix);
+      lobeBInst.setMatrixAt(i, dummy.matrix);
+
+      const cx2 = tr.x - Math.cos(tr.rot + 1.2) * 1.0 * s;
+      const cz2 = tr.z - Math.sin(tr.rot + 1.2) * 1.0 * s;
+      dummy.position.set(cx2, tr.y + 5.3 * s, cz2);
+      dummy.scale.setScalar(s * 0.92);
+      dummy.updateMatrix();
+      lobeCInst.setMatrixAt(i, dummy.matrix);
+
+      col.setHSL(0.28 + (tr.tint - 0.5) * 0.05, 0.38, 0.42 + tr.tint * 0.14);
+      lobeAInst.setColorAt(i, col);
+      lobeBInst.setColorAt(i, col);
+      lobeCInst.setColorAt(i, col);
     });
 
-    trunkInst.castShadow = true;
-    crown1Inst.castShadow = true;
-    crown2Inst.castShadow = true;
-    trunkInst.frustumCulled = crown1Inst.frustumCulled = crown2Inst.frustumCulled = false;
-    group.add(trunkInst, crown1Inst, crown2Inst);
+    trunkInst.castShadow = lobeAInst.castShadow = lobeBInst.castShadow = true;
+    trunkInst.frustumCulled = lobeAInst.frustumCulled = lobeBInst.frustumCulled = lobeCInst.frustumCulled = false;
+    group.add(trunkInst, lobeAInst, lobeBInst, lobeCInst);
+  }
+
+  if (pineTrees.length > 0) {
+    const n = pineTrees.length;
+    const pineLeafMat = applyFoliageWindShader(
+      new THREE.MeshStandardMaterial({ color: 0x224c30, roughness: 0.88 }),
+      foliageTimeUniform,
+      0.16
+    );
+    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.34, 3.6, 7), trunkMat, n);
+    const tier1Inst = new THREE.InstancedMesh(new THREE.ConeGeometry(2.2, 3.4, 8), pineLeafMat, n);
+    const tier2Inst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.75, 3.0, 8), pineLeafMat, n);
+    const tier3Inst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.2, 2.5, 8), pineLeafMat, n);
+
+    pineTrees.forEach((tr, i) => {
+      const s = tr.scale;
+      dummy.position.set(tr.x, tr.y + 1.8 * s, tr.z);
+      dummy.rotation.set(0, tr.rot, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(tr.x, tr.y + 4.1 * s, tr.z);
+      dummy.updateMatrix();
+      tier1Inst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(tr.x, tr.y + 5.9 * s, tr.z);
+      dummy.updateMatrix();
+      tier2Inst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(tr.x, tr.y + 7.5 * s, tr.z);
+      dummy.updateMatrix();
+      tier3Inst.setMatrixAt(i, dummy.matrix);
+    });
+
+    trunkInst.castShadow = tier1Inst.castShadow = tier2Inst.castShadow = true;
+    trunkInst.frustumCulled = tier1Inst.frustumCulled = tier2Inst.frustumCulled = tier3Inst.frustumCulled = false;
+    group.add(trunkInst, tier1Inst, tier2Inst, tier3Inst);
   }
 
   return { group, foliageTimeUniform, streetLampMaterial };
