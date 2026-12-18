@@ -38,6 +38,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
   const simSpeed = useGameStore((s) => s.simSpeed);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const wipersOn = useGameStore((s) => s.wipersOn);
+  const showRouteStrips = useGameStore((s) => s.showRouteStrips);
   const orbitTargets = useGameStore((s) => s.orbitTargets);
   const routeFilter = useGameStore((s) => s.routeFilter);
   const categoryFilter = useGameStore((s) => s.categoryFilter);
@@ -51,6 +52,7 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
   const setSimSpeed = useGameStore((s) => s.setSimSpeed);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
   const toggleWipers = useGameStore((s) => s.toggleWipers);
+  const toggleRouteStrips = useGameStore((s) => s.toggleRouteStrips);
   const jumpFreeCameraTo = useGameStore((s) => s.jumpFreeCameraTo);
   const setRouteFilter = useGameStore((s) => s.setRouteFilter);
   const setCategoryFilter = useGameStore((s) => s.setCategoryFilter);
@@ -332,6 +334,21 @@ export const GameHud: React.FC<GameHudProps> = ({ keysRef }) => {
               Wipers
             </button>
           )}
+
+          <button
+            onClick={() => {
+              SoundEngine.playClick();
+              toggleRouteStrips();
+            }}
+            className={`px-2.5 py-2 rounded-xl border text-xs font-bold backdrop-blur-md cursor-pointer ${
+              showRouteStrips
+                ? 'bg-sky-500/85 border-sky-300 text-slate-950'
+                : 'bg-slate-950/80 hover:bg-slate-800 border-white/15 text-slate-300'
+            }`}
+            title="Toggle Visual Lane Guides"
+          >
+            Guides
+          </button>
 
           <button
             onClick={togglePause}

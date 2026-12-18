@@ -17,30 +17,42 @@ interface BayPlacementSpec {
 }
 
 const BAY_PLACEMENTS: BayPlacementSpec[] = [
-  // Metro City Bays (paired on both left & right sides of key corridors)
-  { id: 'bay_clk_n_r', name: 'Civic Tower Stop', edgeId: 'e_clk_n', side: 1, tCenter: 0.48, categoryHint: 'city' },
+  // Metro City Paired Directional Bays (right-hand curbside for both travel directions)
+  { id: 'bay_clk_n_r', name: 'Civic Tower Northbound', edgeId: 'e_clk_n', side: 1, tCenter: 0.48, categoryHint: 'city' },
   { id: 'bay_clk_n_l', name: 'Civic Tower Southbound', edgeId: 'e_clk_n', side: -1, tCenter: 0.52, categoryHint: 'city' },
-  { id: 'bay_clk_s_r', name: 'Metro Mall Arcade', edgeId: 'e_clk_s', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_clk_s_r', name: 'Metro Mall Southbound', edgeId: 'e_clk_s', side: 1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_clk_s_l', name: 'Metro Mall Northbound', edgeId: 'e_clk_s', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_clk_mkt_r', name: 'Old Exchange Market', edgeId: 'e_clk_mkt', side: 1, tCenter: 0.52, categoryHint: 'city' },
   { id: 'bay_clk_mkt_l', name: 'Exchange Plaza East', edgeId: 'e_clk_mkt', side: -1, tCenter: 0.48, categoryHint: 'city' },
   { id: 'bay_tech_r', name: 'Tech Innovation Campus', edgeId: 'e_tech_net', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_tech_l', name: 'Tech Innovation West', edgeId: 'e_tech_net', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_tech_riv', name: 'Science Park Avenue', edgeId: 'e_tech_riv', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_tech_riv_l', name: 'Science Park Northbound', edgeId: 'e_tech_riv', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_park_r', name: 'Central Park Lakeside', edgeId: 'e_wp_pe', side: 1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_park_l', name: 'Botanical Gardens Stop', edgeId: 'e_wp_pe', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_hosp_r', name: 'City General Hospital', edgeId: 'e_mkt_wp', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_hosp_l', name: 'Hospital Northbound', edgeId: 'e_mkt_wp', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_res_r', name: 'Oakwood Residences', edgeId: 'e_mkt_nw', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_res_l', name: 'Oakwood Eastbound', edgeId: 'e_mkt_nw', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_ind_r', name: 'Logistics Hub East', edgeId: 'e_riv_eind', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_ind_l', name: 'Logistics Hub West', edgeId: 'e_riv_eind', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_sub_r', name: 'Westfield High School', edgeId: 'e_wp_sw', side: 1, tCenter: 0.5, categoryHint: 'city' },
+  { id: 'bay_sub_l', name: 'Westfield Northbound', edgeId: 'e_wp_sw', side: -1, tCenter: 0.5, categoryHint: 'city' },
   { id: 'bay_sw_sub', name: 'Suburban Belt Arcade', edgeId: 'e_sw_sc', side: 1, tCenter: 0.5, categoryHint: 'city' },
 
-  // Regional & Village Bays (for Intercity Mini-Buses)
+  // Paired Regional & Village Bays (both outbound & inbound right-hand curbside for Intercity Mini-Buses)
   { id: 'bay_gv_main', name: 'Greenvale Village Square', edgeId: 'e_reg_gv_nw', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_gv_main_l', name: 'Greenvale Southbound', edgeId: 'e_reg_gv_nw', side: -1, tCenter: 0.72, categoryHint: 'intercity' },
   { id: 'bay_gv_north', name: 'Greenvale North Gate', edgeId: 'e_reg_gv_tn', side: -1, tCenter: 0.74, categoryHint: 'intercity' },
+  { id: 'bay_gv_north_r', name: 'Greenvale West Gate', edgeId: 'e_reg_gv_tn', side: 1, tCenter: 0.74, categoryHint: 'intercity' },
   { id: 'bay_rb_main', name: 'Riverbend Town Centre', edgeId: 'e_reg_rb_tw', side: 1, tCenter: 0.7, categoryHint: 'intercity' },
+  { id: 'bay_rb_main_l', name: 'Riverbend Eastbound', edgeId: 'e_reg_rb_tw', side: -1, tCenter: 0.7, categoryHint: 'intercity' },
   { id: 'bay_hc_main', name: 'Hillcrest Lookout Stop', edgeId: 'e_reg_hc_ne', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_hc_main_l', name: 'Hillcrest Westbound', edgeId: 'e_reg_hc_ne', side: -1, tCenter: 0.72, categoryHint: 'intercity' },
   { id: 'bay_mb_main', name: 'Meadowbrook East Halt', edgeId: 'e_reg_mb_se', side: -1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_mb_main_r', name: 'Meadowbrook Town Inbound', edgeId: 'e_reg_mb_se', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
   { id: 'bay_mb_south', name: 'Meadowbrook Market Halt', edgeId: 'e_reg_mb_ts', side: 1, tCenter: 0.72, categoryHint: 'intercity' },
+  { id: 'bay_mb_south_l', name: 'Meadowbrook Southbound', edgeId: 'e_reg_mb_ts', side: -1, tCenter: 0.72, categoryHint: 'intercity' },
 ];
 
 function computeBayDef(spec: BayPlacementSpec): BusBayDef {
@@ -49,25 +61,26 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
   const { curve, length } = getEdgeSpline(spec.edgeId);
 
   const uCenter = spec.tCenter;
-  const halfBaySpan = 21 / Math.max(45, length); // 12m entry + 18m bay + 12m exit = 42m total
-  const uStart = Math.max(0.12, uCenter - halfBaySpan);
-  const uEnd = Math.min(0.88, uCenter + halfBaySpan);
+  // Generous 12m entry taper + 22m standing pocket + 12m exit merge = 46m total bay span
+  const halfBaySpan = 23 / Math.max(50, length);
+  const uStart = Math.max(0.1, uCenter - halfBaySpan);
+  const uEnd = Math.min(0.9, uCenter + halfBaySpan);
 
-  // Sample spline orientation along travel direction (side +1 goes edge.from->edge.to, side -1 goes reverse)
+  // Sample spline orientation along travel direction (+1 = edge.from->edge.to, -1 = edge.to->edge.from)
   const travelDir = spec.side;
   const pC = curve.getPointAt(uCenter);
   const tanRaw = curve.getTangentAt(uCenter);
   const lenXZ = Math.hypot(tanRaw.x, tanRaw.z) || 1;
   const tx = (tanRaw.x / lenXZ) * travelDir;
   const tz = (tanRaw.z / lenXZ) * travelDir;
-  // Curbside right-hand lateral vector for travelDir
+  // Right-hand curbside perpendicular for travelDir
   const rx = -tz;
   const rz = tx;
 
-  // Main lane outer edge distance from road centerline
+  // Outermost transit lane center & 3.6m deep recessed bay pocket completely off live traffic lane
   const roadHalfW = (roadSpec.lanes * roadSpec.laneWidth + roadSpec.medianWidth) * 0.5;
   const laneCenterOffset = roadHalfW - roadSpec.laneWidth * 0.5;
-  const bayPocketOffset = roadHalfW + 1.85; // 3.4m deep recessed bay pocket completely off live lane!
+  const bayPocketOffset = roadHalfW + 1.95;
 
   const uEntry = travelDir > 0 ? uStart : uEnd;
   const uExit = travelDir > 0 ? uEnd : uStart;
@@ -90,7 +103,7 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
   const dockZ = pC.z + rz * bayPocketOffset;
   const dockYaw = Math.atan2(-tx, -tz);
 
-  // Build smooth 12m entry deceleration taper & 12m exit merge taper curves
+  // Smooth 12m entry deceleration taper & 12m exit merge taper curves
   const entryCurve: [number, number][] = [];
   const exitCurve: [number, number][] = [];
   const uDockIn = uEntry + travelDir * (12 / length);
@@ -129,13 +142,25 @@ function computeBayDef(spec: BayPlacementSpec): BusBayDef {
 export const BUS_BAYS: BusBayDef[] = BAY_PLACEMENTS.map(computeBayDef);
 export const BUS_BAY_MAP = new Map<string, BusBayDef>(BUS_BAYS.map((b) => [b.id, b]));
 
+export function findOppositeDirectionalBay(bayId: string): BusBayDef | undefined {
+  const b = BUS_BAY_MAP.get(bayId);
+  if (!b) return undefined;
+  return BUS_BAYS.find(
+    (other) =>
+      other.id !== b.id &&
+      other.edgeId === b.edgeId &&
+      other.side === -b.side &&
+      Math.abs(other.tCenter - b.tCenter) < 0.12
+  );
+}
+
 export function registerBusBayTerrainGrading(): void {
   for (const bay of BUS_BAYS) {
     Terrain.addBayDisc({
       x: bay.dockPose.x,
       z: bay.dockPose.z,
-      radius: 17,
-      blendWidth: 18,
+      radius: 19,
+      blendWidth: 20,
       targetY: bay.dockPose.y,
     });
   }
@@ -179,12 +204,12 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
     bayGroup.position.set(bay.dockPose.x, bay.dockPose.y, bay.dockPose.z);
     bayGroup.rotation.y = bay.dockPose.yaw;
 
-    // Recessed bay asphalt pad (18m standing pocket + 12m smooth curved tapers), strictly off live road lane
+    // 22m standing pocket + 12m smooth curved entry/exit tapers, strictly clear of live lane
     const bayShape = new THREE.Shape();
-    bayShape.moveTo(-1.75, -21);
-    bayShape.bezierCurveTo(-1.75, -14, 1.85, -13, 1.85, -9.5);
-    bayShape.lineTo(1.85, 9.5);
-    bayShape.bezierCurveTo(1.85, 13, -1.75, 14, -1.75, 21);
+    bayShape.moveTo(-1.85, -23);
+    bayShape.bezierCurveTo(-1.85, -16, 1.95, -14.5, 1.95, -11);
+    bayShape.lineTo(1.95, 11);
+    bayShape.bezierCurveTo(1.95, 14.5, -1.85, 16, -1.85, 23);
     bayShape.closePath();
 
     const bayGeo = new THREE.ExtrudeGeometry(bayShape, { depth: 0.02, bevelEnabled: false, curveSegments: 10 });
@@ -195,45 +220,45 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
     bayGroup.add(pocket);
 
     // "BUS BAY" pavement stencil cleanly at +0.045m
-    const stencil = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 11.5), stencilMat);
+    const stencil = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 13.5), stencilMat);
     stencil.rotation.x = -Math.PI / 2;
     stencil.rotation.z = Math.PI / 2;
     stencil.position.set(0, 0.045, 0);
     bayGroup.add(stencil);
 
-    // Tactile yellow kerb & raised shelter platform on the curbside (+X in local bayGroup since bus nose is -Z, right hand is +X... wait: dockYaw = atan2(-tx, -tz), so local -Z is forward (tx, tz), local +X is right-hand curbside!)
-    const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.38, 20), accentMat);
-    kerb.position.set(1.95, 0.03, 0);
+    // Tactile yellow kerb & raised 22m shelter platform (deep foundation skirt anchors into earth)
+    const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.38, 22), accentMat);
+    kerb.position.set(2.05, 0.03, 0);
     bayGroup.add(kerb);
 
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.48, 20), concreteMat);
-    platform.position.set(3.55, -0.06, 0);
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.48, 22), concreteMat);
+    platform.position.set(3.65, -0.06, 0);
     platform.receiveShadow = true;
     bayGroup.add(platform);
 
-    // Modern Glass & Steel Shelter
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 5.4), steelMat);
-    roof.position.set(3.3, 3.25, 0);
+    // Modern Glass & Steel Shelter facing the road
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 5.8), steelMat);
+    roof.position.set(3.4, 3.25, 0);
     roof.castShadow = true;
     bayGroup.add(roof);
 
-    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.3, 4.8), glassMat);
-    backGlass.position.set(4.35, 1.95, 0);
+    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.3, 5.2), glassMat);
+    backGlass.position.set(4.45, 1.95, 0);
     bayGroup.add(backGlass);
 
-    [-2.4, 2.4].forEach((pz) => {
+    [-2.6, 2.6].forEach((pz) => {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.15, 0.12), steelMat);
-      post.position.set(4.35, 1.65, pz);
+      post.position.set(4.45, 1.65, pz);
       bayGroup.add(post);
     });
 
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 2.8), woodMat);
-    bench.position.set(3.85, 0.72, 0);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 3.0), woodMat);
+    bench.position.set(3.95, 0.72, 0);
     bayGroup.add(bench);
 
     // Illuminated Bus Stop Totem
     const totemPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.5, 8), steelMat);
-    totemPole.position.set(2.4, 1.75, -4.2);
+    totemPole.position.set(2.5, 1.75, -5.2);
     const totemSign = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 0.72, 0.65),
       new THREE.MeshStandardMaterial({
@@ -243,7 +268,7 @@ export function buildBusBayMeshes(): { group: THREE.Group; labels: THREE.Sprite[
         toneMapped: false,
       })
     );
-    totemSign.position.set(2.4, 3.2, -4.2);
+    totemSign.position.set(2.5, 3.2, -5.2);
     bayGroup.add(totemPole, totemSign);
 
     const lbl = createLabelSprite(bay.name, 7.5, '#f8fafc', '#0f172a');

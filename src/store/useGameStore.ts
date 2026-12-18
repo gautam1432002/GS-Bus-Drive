@@ -285,6 +285,7 @@ interface GameState {
   simSpeed: number;
   cameraMode: number; // 0..5 (6 exact modes)
   wipersOn: boolean;
+  showRouteStrips: boolean;
   freeJumpTarget: OrbitTarget | null;
   orbitTargets: OrbitTarget[];
   routeFilter: string | null;
@@ -314,6 +315,7 @@ interface GameState {
   setCameraMode: (mode: number) => void;
   cycleCameraMode: () => void;
   toggleWipers: () => void;
+  toggleRouteStrips: () => void;
   jumpFreeCameraTo: (target: OrbitTarget | null) => void;
   setOrbitTargets: (targets: OrbitTarget[]) => void;
   setRouteFilter: (routeId: string | null) => void;
@@ -384,6 +386,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   simSpeed: 1,
   cameraMode: 0,
   wipersOn: false,
+  showRouteStrips: true,
   freeJumpTarget: null,
   orbitTargets: [],
   routeFilter: null,
@@ -435,6 +438,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     })),
 
   toggleWipers: () => set((s) => ({ wipersOn: !s.wipersOn })),
+  toggleRouteStrips: () => set((s) => ({ showRouteStrips: !s.showRouteStrips })),
   jumpFreeCameraTo: (freeJumpTarget) => set({ freeJumpTarget, cameraMode: 5 }),
   setOrbitTargets: (orbitTargets) => set({ orbitTargets }),
 

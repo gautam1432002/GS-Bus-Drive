@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ROAD_CLASS_SPECS } from '../../store/constants';
 import { BusBayDef, RouteDef, RouteStopRef } from '../../types/game';
-import { BUS_BAYS, BUS_BAY_MAP } from '../world/BusBayBuilder';
+import { BUS_BAYS, BUS_BAY_MAP, findOppositeDirectionalBay } from '../world/BusBayBuilder';
 import { TERMINAL_BY_NODE } from '../world/TerminalBuilder';
 import { NODE_MAP, findEdgeBetween, getEdgeSpline } from '../world/WorldGraph';
 
@@ -17,31 +17,107 @@ export interface RouteWaypoint {
   terminalId?: string;
   stopName?: string;
   inBusBay?: boolean;
+  isTerminalApron?: boolean;
+}
+
+export interface DirectedStopTarget {
+  stop: RouteStopRef;
+  sForward: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  isBay: boolean;
+  isTerminal: boolean;
+  bayDef?: BusBayDef;
+}
+
+export interface DirectedLanePath {
+  waypoints: RouteWaypoint[];
+  totalLength: number;
+  stopArcPositions: DirectedStopTarget[];
 }
 
 export interface CompiledRouteTrajectory {
-  waypoints: RouteWaypoint[];
-  totalLength: number;
-  stopArcPositions: {
-    stop: RouteStopRef;
-    sForward: number;
-    sReverse: number;
-    x: number;
-    y: number;
-    z: number;
-    yaw: number;
-    isBay: boolean;
-    bayDef?: BusBayDef;
-  }[];
+  outbound: DirectedLanePath;
+  inbound: DirectedLanePath;
 }
 
-/**
- * Generates a swept-path trajectory along the WorldGraph nodePath, seamlessly
- * weaving through Grand Dynamic Square roundabout arcs, smooth cubic-Bezier
- * intersection fillets, Terminal turnaround loops, and Recessed Bus-Bay tapers!
- */
-export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory {
-  const nodeIds = route.nodePath;
+function buildTerminalLoopPoints(
+  termId: string,
+  nodeY: number,
+  category: 'city' | 'intercity',
+  routeHash: number,
+  phase: 'entry' | 'exit'
+): { x: number; y: number; z: number; terminalId?: string; stopName?: string; isTerminalApron?: boolean }[] {
+  const term = TERMINAL_BY_NODE.get(`term_${termId}`) || TERMINAL_BY_NODE.get(termId);
+  if (!term) return [];
+
+  const cosY = Math.cos(term.yaw);
+  const sinY = Math.sin(term.yaw);
+  const toWorld = (lx: number, lz: number): [number, number] => [
+    term.x + lx * cosY + lz * sinY,
+    term.z - lx * sinY + lz * cosY,
+  ];
+
+  // Select assigned City (C1-C3) or Intercity (I1-I2) drive-through bay
+  const matchingBays = term.bayPoses.filter((b) => b.category === category);
+  const bay = matchingBays[routeHash % Math.max(1, matchingBays.length)] || term.bayPoses[0];
+  const bayLz = category === 'city' ? -0.3 : 11.4;
+  // Recover bay local X
+  const dx = bay.x - term.x;
+  const dz = bay.z - term.z;
+  const bayLx = dx * cosY - dz * sinY;
+
+  const pts: THREE.Vector3[] =
+    phase === 'entry'
+      ? [
+          [7, 48],
+          [16, 36],
+          [26, 22],
+          [26, bayLz + 4],
+          [18, bayLz],
+          [bayLx, bayLz],
+        ].map(([lx, lz]) => {
+          const [wx, wz] = toWorld(lx, lz);
+          return new THREE.Vector3(wx, nodeY, wz);
+        })
+      : [
+          [bayLx, bayLz],
+          [-20, bayLz],
+          [-26, bayLz + 6],
+          [-25, 22],
+          [-14, 36],
+          [-7, 48],
+        ].map(([lx, lz]) => {
+          const [wx, wz] = toWorld(lx, lz);
+          return new THREE.Vector3(wx, nodeY, wz);
+        });
+
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.4);
+  const steps = 16;
+  const out: { x: number; y: number; z: number; terminalId?: string; stopName?: string; isTerminalApron?: boolean }[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const p = curve.getPointAt(i / steps);
+    const isDockEnd = (phase === 'entry' && i === steps) || (phase === 'exit' && i === 0);
+    out.push({
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      isTerminalApron: true,
+      terminalId: isDockEnd ? term.id : undefined,
+      stopName: isDockEnd ? term.name : undefined,
+    });
+  }
+  return out;
+}
+
+function buildDirectedLeg(
+  route: RouteDef,
+  nodeIds: string[],
+  stops: RouteStopRef[],
+  routeHash: number
+): DirectedLanePath {
   if (!nodeIds || nodeIds.length < 2) {
     return { waypoints: [], totalLength: 0, stopArcPositions: [] };
   }
@@ -55,11 +131,12 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
     terminalId?: string;
     stopName?: string;
     inBusBay?: boolean;
+    isTerminalApron?: boolean;
   }[] = [];
 
-  // Map stops by edgeId or nodeId
+  // Map scheduled recessed bus bays by edgeId
   const bayStopsByEdge = new Map<string, BusBayDef[]>();
-  for (const st of route.stops) {
+  for (const st of stops) {
     if (st.kind === 'bay') {
       const bay = BUS_BAY_MAP.get(st.id);
       if (bay) {
@@ -82,35 +159,25 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
     const nodeA = NODE_MAP.get(aId)!;
     const nodeB = NODE_MAP.get(bId)!;
 
-    // Right-hand driving lane offset from road centerline
-    const laneOffset =
-      spec.medianWidth * 0.5 + (spec.lanes > 2 ? spec.laneWidth * 1.5 : spec.laneWidth * 0.5);
+    // Outermost right-hand transit lane center (matches BusBayBuilder's laneCenterOffset across 2/4/6 lanes!)
+    const roadHalfW = (spec.lanes * spec.laneWidth + spec.medianWidth) * 0.5;
+    const laneOffset = roadHalfW - spec.laneWidth * 0.5;
 
-    const trimStart = nodeA.kind === 'square' ? (nodeA.squareRadius || 28) - 2 : 10;
-    const trimEnd = nodeB.kind === 'square' ? (nodeB.squareRadius || 28) - 2 : 10;
+    const trimStart = nodeA.kind === 'square' ? (nodeA.squareRadius || 28) - 2 : nodeA.kind === 'terminal' ? 12 : 10;
+    const trimEnd = nodeB.kind === 'square' ? (nodeB.squareRadius || 28) - 2 : nodeB.kind === 'terminal' ? 12 : 10;
 
-    // Check if there is a scheduled bus bay on this edge matching travel direction
+    // Filter matching right-hand bays for travel direction
     const edgeBays = (bayStopsByEdge.get(edge.id) || []).filter(
       (b) => (forward && b.side === 1) || (!forward && b.side === -1)
     );
 
     const ordered = forward ? samples : [...samples].reverse();
 
-    // If first node is a Terminal, add its start boarding bay pose
+    // Terminal Start Exit Loop (idx === 0)
     if (idx === 0) {
-      const term = TERMINAL_BY_NODE.get(aId);
-      if (term) {
-        const bay =
-          term.bayPoses.find((bp) => bp.category === route.category) || term.bayPoses[0];
-        if (bay) {
-          rawPoints.push({
-            x: bay.x,
-            y: bay.y,
-            z: bay.z,
-            terminalId: term.id,
-            stopName: term.name,
-          });
-        }
+      const termA = TERMINAL_BY_NODE.get(aId);
+      if (termA) {
+        rawPoints.push(...buildTerminalLoopPoints(termA.id, nodeA.y, route.category, routeHash, 'exit'));
       }
     }
 
@@ -124,22 +191,20 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
       const rX = -fZ;
       const rZ = fX;
 
-      // Check if inside a scheduled Bus Bay's 42m curved taper pocket
       let insideBay: BusBayDef | undefined;
       for (const b of edgeBays) {
         const bayCenterS = (forward ? b.tCenter : 1 - b.tCenter) * length;
-        if (Math.abs(sFromA - bayCenterS) < 21) {
+        if (Math.abs(sFromA - bayCenterS) < 23) {
           insideBay = b;
           break;
         }
       }
 
       if (insideBay) {
-        // Insert smooth curved entry -> dock pocket -> curved exit points once
         const lastBay = rawPoints[rawPoints.length - 1]?.bayId;
         if (lastBay !== insideBay.id) {
           for (const [ex, ez] of insideBay.entryCurve) {
-            rawPoints.push({ x: ex, y: sp.y, z: ez });
+            rawPoints.push({ x: ex, y: sp.y, z: ez, inBusBay: true });
           }
           rawPoints.push({
             x: insideBay.dockPose.x,
@@ -150,7 +215,7 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
             inBusBay: true,
           });
           for (const [ox, oz] of insideBay.exitCurve) {
-            rawPoints.push({ x: ox, y: sp.y, z: oz });
+            rawPoints.push({ x: ox, y: sp.y, z: oz, inBusBay: true });
           }
         }
         continue;
@@ -163,29 +228,29 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
       });
     }
 
-    // Swept-path transition around intermediate Node B (Grand Square roundabout OR smooth intersection fillet)
+    // Swept-path transition around intermediate Node B
     if (idx < nodeIds.length - 2) {
       const nextId = nodeIds[idx + 2];
       const nextPair = findEdgeBetween(bId, nextId);
-      if (nextPair) {
+      const termB = TERMINAL_BY_NODE.get(bId);
+
+      if (termB) {
+        // Intermediate Terminal docking loop: entry -> bay -> exit
+        rawPoints.push(...buildTerminalLoopPoints(termB.id, nodeB.y, route.category, routeHash, 'entry'));
+        rawPoints.push(...buildTerminalLoopPoints(termB.id, nodeB.y, route.category, routeHash, 'exit').slice(1));
+      } else if (nextPair) {
         const nextSamples = getEdgeSpline(nextPair.edge.id).samples;
         const nSp = nextPair.forward ? nextSamples[1] : nextSamples[nextSamples.length - 2];
         const nextSpec = ROAD_CLASS_SPECS[nextPair.edge.roadClass];
-        const nextLaneOff =
-          nextSpec.medianWidth * 0.5 +
-          (nextSpec.lanes > 2 ? nextSpec.laneWidth * 1.5 : nextSpec.laneWidth * 0.5);
+        const nextRoadHalfW = (nextSpec.lanes * nextSpec.laneWidth + nextSpec.medianWidth) * 0.5;
+        const nextLaneOff = nextRoadHalfW - nextSpec.laneWidth * 0.5;
 
-        const inFx = forward
-          ? samples[samples.length - 2].tx
-          : -samples[1].tx;
-        const inFz = forward
-          ? samples[samples.length - 2].tz
-          : -samples[1].tz;
+        const inFx = forward ? samples[samples.length - 2].tx : -samples[1].tx;
+        const inFz = forward ? samples[samples.length - 2].tz : -samples[1].tz;
         const outFx = nextPair.forward ? nSp.tx : -nSp.tx;
         const outFz = nextPair.forward ? nSp.tz : -nSp.tz;
 
         if (nodeB.kind === 'square') {
-          // Counter-clockwise right-hand traffic roundabout arc outside the central monument!
           const outerR = nodeB.squareRadius || 28;
           const ringR = Math.max(outerR * 0.58, outerR - 8.5);
           const pInX = -inFx * outerR + -inFz * laneOffset;
@@ -195,7 +260,6 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
 
           const ang0 = Math.atan2(pInZ, pInX);
           const ang1 = Math.atan2(pOutZ, pOutX);
-          // Counter-clockwise in XZ screen space (right-hand traffic keeps central island on left!) is decreasing angle
           const dAng = -(((ang0 - ang1) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2));
           const steps = 10;
           for (let k = 1; k < steps; k++) {
@@ -211,7 +275,6 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
             });
           }
         } else {
-          // Smooth swept-path cubic curve across normal/signalized intersection
           const pLast = rawPoints[rawPoints.length - 1];
           const pOutX = nodeB.x + outFx * 12 + -outFz * nextLaneOff;
           const pOutZ = nodeB.z + outFz * 12 + outFx * nextLaneOff;
@@ -240,21 +303,11 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
       }
     }
 
-    // If final node is a Terminal, add its end boarding bay pose
+    // Terminal End Entry Loop (idx === nodeIds.length - 2)
     if (idx === nodeIds.length - 2) {
-      const term = TERMINAL_BY_NODE.get(bId);
-      if (term) {
-        const bay =
-          term.bayPoses.find((bp) => bp.category === route.category) || term.bayPoses[0];
-        if (bay) {
-          rawPoints.push({
-            x: bay.x,
-            y: bay.y,
-            z: bay.z,
-            terminalId: term.id,
-            stopName: term.name,
-          });
-        }
+      const termB = TERMINAL_BY_NODE.get(bId);
+      if (termB) {
+        rawPoints.push(...buildTerminalLoopPoints(termB.id, nodeB.y, route.category, routeHash, 'entry'));
       } else {
         rawPoints.push({
           x: nodeB.x,
@@ -267,12 +320,10 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
     }
   }
 
-  // Fallback if no points generated
   if (rawPoints.length < 2) {
     return { waypoints: [], totalLength: 0, stopArcPositions: [] };
   }
 
-  // Compute cumulative arc length and tangents
   const waypoints: RouteWaypoint[] = [];
   let s = 0;
   for (let i = 0; i < rawPoints.length; i++) {
@@ -297,48 +348,49 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
   }
 
   const totalLength = waypoints[waypoints.length - 1]?.s || 0;
+  const stopArcPositions: DirectedStopTarget[] = [];
 
-  // Map stops to arc positions
-  const stopArcPositions: CompiledRouteTrajectory['stopArcPositions'] = [];
-  for (let i = 0; i < route.stops.length; i++) {
-    const st = route.stops[i];
+  for (let i = 0; i < stops.length; i++) {
+    const st = stops[i];
     if (i === 0) {
       const w0 = waypoints[0];
       stopArcPositions.push({
         stop: st,
         sForward: 0,
-        sReverse: 0,
         x: w0.x,
         y: w0.y,
         z: w0.z,
         yaw: Math.atan2(-w0.tx, -w0.tz),
         isBay: false,
+        isTerminal: st.kind === 'terminal',
       });
-    } else if (i === route.stops.length - 1) {
+    } else if (i === stops.length - 1) {
       const wL = waypoints[waypoints.length - 1];
       stopArcPositions.push({
         stop: st,
         sForward: totalLength,
-        sReverse: totalLength,
         x: wL.x,
         y: wL.y,
         z: wL.z,
         yaw: Math.atan2(-wL.tx, -wL.tz),
         isBay: false,
+        isTerminal: st.kind === 'terminal',
       });
     } else {
       const bay = BUS_BAY_MAP.get(st.id);
-      const wp = waypoints.find((w) => w.bayId === st.id || w.nodeId === st.nodeId);
+      const wp = waypoints.find(
+        (w) => (st.kind === 'bay' && w.bayId === st.id) || (st.kind === 'terminal' && w.terminalId === st.id) || w.nodeId === st.nodeId
+      );
       if (wp) {
         stopArcPositions.push({
           stop: st,
           sForward: wp.s,
-          sReverse: wp.s,
           x: wp.x,
           y: wp.y,
           z: wp.z,
           yaw: bay ? bay.dockPose.yaw : Math.atan2(-wp.tx, -wp.tz),
           isBay: Boolean(bay),
+          isTerminal: st.kind === 'terminal',
           bayDef: bay,
         });
       }
@@ -348,18 +400,48 @@ export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory
   return { waypoints, totalLength, stopArcPositions };
 }
 
+/**
+ * Generates independent, physically separated right-hand Outbound & Inbound lane paths
+ * with paired directional recessed bus bays and one-way terminal drive-through loops.
+ */
+export function compileRouteTrajectory(route: RouteDef): CompiledRouteTrajectory {
+  const hash = route.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const outbound = buildDirectedLeg(route, route.nodePath, route.stops, hash);
+
+  const revNodes = [...route.nodePath].reverse();
+  const revStops: RouteStopRef[] = [];
+  const origRev = [...route.stops].reverse();
+  for (const st of origRev) {
+    if (st.kind === 'terminal') {
+      revStops.push(st);
+    } else {
+      const opp = findOppositeDirectionalBay(st.id);
+      if (opp) {
+        const edgePair = NODE_MAP.get(st.nodeId);
+        revStops.push({
+          kind: 'bay',
+          id: opp.id,
+          nodeId: edgePair ? st.nodeId : st.nodeId,
+          name: opp.name,
+        });
+      }
+    }
+  }
+
+  const inbound = buildDirectedLeg(route, revNodes, revStops, hash + 1);
+  return { outbound, inbound };
+}
+
 export function sampleCompiledTrajectory(
-  traj: CompiledRouteTrajectory,
-  sRaw: number,
-  dir: 1 | -1
+  leg: DirectedLanePath,
+  sRaw: number
 ): { x: number; y: number; z: number; dx: number; dz: number; curvature: number; inBusBay: boolean } {
-  const wps = traj.waypoints;
+  const wps = leg.waypoints;
   if (wps.length < 2) {
     return { x: 0, y: 0, z: 0, dx: 0, dz: -1, curvature: 0, inBusBay: false };
   }
 
-  const s = Math.max(0, Math.min(traj.totalLength, sRaw));
-  // Binary search for segment
+  const s = Math.max(0, Math.min(leg.totalLength, sRaw));
   let lo = 0;
   let hi = wps.length - 2;
   while (lo < hi) {
@@ -377,12 +459,9 @@ export function sampleCompiledTrajectory(
   const y = THREE.MathUtils.lerp(a.y, b.y, t);
   const z = THREE.MathUtils.lerp(a.z, b.z, t);
 
-  const rawDx = (b.x - a.x) / span;
-  const rawDz = (b.z - a.z) / span;
-  const dx = rawDx * dir;
-  const dz = rawDz * dir;
+  const dx = (b.x - a.x) / span;
+  const dz = (b.z - a.z) / span;
 
-  // Estimate curvature from adjacent tangents
   const cCross = a.tx * b.tz - a.tz * b.tx;
   return {
     x,
@@ -390,7 +469,7 @@ export function sampleCompiledTrajectory(
     z,
     dx,
     dz,
-    curvature: THREE.MathUtils.clamp(-cCross * 3.5 * dir, -1, 1),
+    curvature: THREE.MathUtils.clamp(-cCross * 3.5, -1, 1),
     inBusBay: Boolean(a.inBusBay || b.inBusBay),
   };
 }

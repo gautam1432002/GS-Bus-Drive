@@ -150,6 +150,7 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
   const followBusRequest = useGameStore((s) => s.followBusRequest);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const wipersOn = useGameStore((s) => s.wipersOn);
+  const showRouteStrips = useGameStore((s) => s.showRouteStrips);
 
   const mapVersion = useMapStore((s) => s.mapVersion);
   const trafficDensity = useMapStore((s) => s.trafficDensity);
@@ -402,6 +403,10 @@ const CityWorldInner: React.FC<InnerProps> = ({ keysRef }) => {
   useEffect(() => {
     simEngine.setRouteFilter(routeFilter, categoryFilter);
   }, [routeFilter, categoryFilter, simEngine]);
+
+  useEffect(() => {
+    simEngine.setShowRouteStrips(showRouteStrips);
+  }, [showRouteStrips, simEngine]);
 
   useEffect(() => {
     if (followBusRequest === 0) return;

@@ -61,7 +61,6 @@ function buildTerminalDefinitions(): TerminalDef[] {
     const node = NODE_MAP.get(sp.nodeId)!;
     const cx = node.x + sp.offsetX;
     const cz = node.z + sp.offsetZ;
-    const totalBays = sp.cityBays + sp.intercityBays;
     const cosY = Math.cos(sp.yaw);
     const sinY = Math.sin(sp.yaw);
 
@@ -70,29 +69,39 @@ function buildTerminalDefinitions(): TerminalDef[] {
       cz - lx * sinY + lz * cosY,
     ];
 
-    const bayPoses: TerminalDef['bayPoses'] = [];
-    for (let i = 0; i < totalBays; i++) {
-      const lx = (i - (totalBays - 1) / 2) * 8.5;
-      const lz = 6;
-      const [wx, wz] = toWorld(lx, lz);
-      const category: RouteCategory = i < sp.cityBays ? 'city' : 'intercity';
-      bayPoses.push({
+    // Drive-through parallel boarding bays (bus travels LEFT -X so right-hand doors +X face NORTH -Z onto platform!)
+    // City Wing (C1-C3): alongside main concourse platform (lz = -0.3)
+    // Intercity Wing (I1-I2): alongside raised central island platform (lz = +11.4)
+    const baySpecs: { lx: number; lz: number; category: RouteCategory }[] = [
+      { lx: 15, lz: -0.3, category: 'city' },
+      { lx: 0, lz: -0.3, category: 'city' },
+      { lx: -15, lz: -0.3, category: 'city' },
+      { lx: 11, lz: 11.4, category: 'intercity' },
+      { lx: -11, lz: 11.4, category: 'intercity' },
+    ];
+
+    const bayPoses: TerminalDef['bayPoses'] = baySpecs.map((b, i) => {
+      const [wx, wz] = toWorld(b.lx, b.lz);
+      return {
         bayIndex: i + 1,
-        category,
+        category: b.category,
         x: wx,
         y: node.y,
         z: wz,
-        yaw: sp.yaw,
-      });
-    }
+        yaw: sp.yaw + Math.PI / 2, // heading local -X so right-hand curbside doors open onto -Z platform
+      };
+    });
 
+    // Clean counter-clockwise one-way drive-through perimeter loop inside terminal apron (Entry +X -> Exit -X)
     const loopLocal: [number, number][] = [
-      [-16, 26],
-      [-24, 6],
-      [-18, -14],
-      [18, -14],
-      [24, 6],
-      [16, 26],
+      [8, 46],
+      [25, 28],
+      [27, 8],
+      [22, -0.3],
+      [-22, -0.3],
+      [-27, 8],
+      [-25, 28],
+      [-8, 46],
     ];
     const loopPoints = loopLocal.map(([lx, lz]) => toWorld(lx, lz));
 
@@ -118,35 +127,34 @@ export const TERMINAL_BY_NODE = new Map<string, TerminalDef>(TERMINALS.map((t) =
 
 const BAY_STENCIL_CACHE = new Map<string, THREE.CanvasTexture>();
 function getBayStencilTexture(code: string, isCity: boolean): THREE.CanvasTexture {
-  const key = `${code}_${isCity}`;
+  const key = `${code}_${isCity}_horiz`;
   const existing = BAY_STENCIL_CACHE.get(key);
   if (existing) return existing;
 
   const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 512;
+  cv.width = 512;
+  cv.height = 256;
   const ctx = cv.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 512);
+  ctx.clearRect(0, 0, 512, 256);
 
-  // Angled painted bay border
   ctx.strokeStyle = isCity ? '#38bdf8' : '#fbbf24';
   ctx.lineWidth = 10;
   ctx.setLineDash([28, 16]);
-  ctx.strokeRect(16, 16, 224, 480);
+  ctx.strokeRect(14, 14, 484, 228);
   ctx.setLineDash([]);
 
   ctx.fillStyle = isCity ? 'rgba(14,165,233,0.22)' : 'rgba(245,158,11,0.22)';
-  ctx.fillRect(24, 24, 208, 110);
+  ctx.fillRect(22, 22, 468, 212);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 74px Inter, Arial, sans-serif';
+  ctx.font = 'bold 82px Inter, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(code, 128, 82);
+  ctx.fillText(code, 256, 108);
 
   ctx.fillStyle = isCity ? '#bae6fd' : '#fde68a';
-  ctx.font = 'bold 26px Inter, Arial, sans-serif';
-  ctx.fillText(isCity ? 'CITY 12M' : 'INTERCITY', 128, 456);
+  ctx.font = 'bold 28px Inter, Arial, sans-serif';
+  ctx.fillText(isCity ? 'CITY 12M DOCK →' : 'INTERCITY MINI →', 256, 190);
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -274,7 +282,7 @@ export function buildTerminals(): THREE.Group {
     toneMapped: false,
   });
 
-  // Sweeping contoured canopy wave cross-section extruded along X across all bays
+  // Sweeping contoured canopy wave cross-section extruded along X across City Wing
   const canopyShape = new THREE.Shape();
   canopyShape.moveTo(-11.5, 5.2);
   canopyShape.quadraticCurveTo(0, 6.4, 9.2, 5.4);
@@ -283,14 +291,14 @@ export function buildTerminals(): THREE.Group {
   canopyShape.closePath();
 
   const canopyGeo = new THREE.ExtrudeGeometry(canopyShape, {
-    depth: 52,
+    depth: 54,
     bevelEnabled: true,
     bevelThickness: 0.12,
     bevelSize: 0.1,
     bevelSegments: 2,
   });
   canopyGeo.rotateY(Math.PI / 2);
-  canopyGeo.translate(-26, 0, 0);
+  canopyGeo.translate(-27, 0, 0);
 
   for (const term of TERMINALS) {
     const node = WORLD_NODES.find((n) => n.id === term.nodeId)!;
@@ -298,28 +306,23 @@ export function buildTerminals(): THREE.Group {
     tg.position.set(term.x, node.y, term.z);
     tg.rotation.y = term.yaw;
 
-    // 1. Wide Terminal Paved Apron & Turnaround Loop Deck (top cleanly at +0.01m)
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(72, 0.04, 62), asphaltMat);
-    apron.position.set(0, -0.01, 5);
+    // 1. Wide Terminal Paved Apron & Drive-Through Connector Driveway (+52 -> +4)
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(74, 0.04, 68), asphaltMat);
+    apron.position.set(0, -0.01, 6);
     apron.receiveShadow = true;
     tg.add(apron);
 
-    // Painted turnaround guideline & layover parking boxes on far flanks
-    const loopStripe = new THREE.Mesh(
-      new THREE.RingGeometry(15.5, 16.0, 36, 1, 0, Math.PI),
-      new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -3,
-        polygonOffsetUnits: -3,
-      })
-    );
-    loopStripe.rotation.x = -Math.PI / 2;
-    loopStripe.position.set(0, 0.045, 14);
-    tg.add(loopStripe);
+    const driveNeck = new THREE.Mesh(new THREE.BoxGeometry(24, 0.04, 24), asphaltMat);
+    driveNeck.position.set(0, -0.01, 44);
+    driveNeck.receiveShadow = true;
+    tg.add(driveNeck);
 
-    // Dedicated Bus Layover Parking Stalls (outer left/right corners)
+    // Median divider on entry/exit driveway neck separating IN (+X) from OUT (-X)
+    const neckDivider = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 18), tactileMat);
+    neckDivider.position.set(0, 0.09, 43);
+    tg.add(neckDivider);
+
+    // Dedicated Bus Layover Parking Stalls (far southern flanks clear of drive-through loop)
     [-29, 29].forEach((lx) => {
       const boxOutline = new THREE.Mesh(
         new THREE.PlaneGeometry(4.4, 13.5),
@@ -334,98 +337,116 @@ export function buildTerminals(): THREE.Group {
         })
       );
       boxOutline.rotation.x = -Math.PI / 2;
-      boxOutline.position.set(lx, 0.035, 15);
+      boxOutline.position.set(lx, 0.035, 22);
       const wheelStop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 0.28), tactileMat);
-      wheelStop.position.set(lx, 0.08, 8.8);
+      wheelStop.position.set(lx, 0.08, 15.8);
       tg.add(boxOutline, wheelStop);
     });
 
-    // 2. Architectural Glazed Concourse Building + Granite Base Plinth + Interior Lobby Glow
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(50, 0.65, 15), darkSlateMat);
-    plinth.position.set(0, 0.32, -16);
+    // 2. Architectural Glazed Concourse Building + Granite Base Plinth
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(54, 0.65, 15), darkSlateMat);
+    plinth.position.set(0, 0.32, -16.5);
     plinth.receiveShadow = true;
-    const hall = new THREE.Mesh(new THREE.BoxGeometry(48, 8.0, 13.5), concourseMat);
-    hall.position.set(0, 4.6, -16);
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(52, 8.0, 13.5), concourseMat);
+    hall.position.set(0, 4.6, -16.5);
     hall.castShadow = true;
     hall.receiveShadow = true;
     const concourseCore = new THREE.Mesh(
-      new THREE.BoxGeometry(42, 3.2, 8),
+      new THREE.BoxGeometry(46, 3.2, 8),
       new THREE.MeshBasicMaterial({ color: 0xffedd5, toneMapped: false })
     );
-    concourseCore.position.set(0, 2.2, -16);
+    concourseCore.position.set(0, 2.2, -16.5);
     tg.add(plinth, hall, concourseCore);
 
-    // Cantilevered Sweeping Terminal Wave Canopy + Skylight Strip + Linear Underside LEDs
+    // Cantilevered Sweeping Terminal Wave Canopy over City Wing
     const mainCanopy = new THREE.Mesh(canopyGeo, steelMat);
-    mainCanopy.position.set(0, 0.3, -11.5);
+    mainCanopy.position.set(0, 0.3, -11.8);
     mainCanopy.castShadow = true;
     tg.add(mainCanopy);
 
-    const skylight = new THREE.Mesh(new THREE.PlaneGeometry(46, 3.6), skylightMat);
+    const skylight = new THREE.Mesh(new THREE.PlaneGeometry(48, 3.6), skylightMat);
     skylight.rotation.x = -Math.PI / 2;
-    skylight.position.set(0, 6.45, -10);
+    skylight.position.set(0, 6.45, -10.3);
     tg.add(skylight);
 
-    // Linear recessed warm LED strips under canopy over platforms & bays
-    for (const lz of [-9.5, -5.5, -2.5]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(46, 0.08, 0.24), warmLedMat);
+    for (const lz of [-9.5, -5.8, -2.5]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(48, 0.08, 0.24), warmLedMat);
       strip.position.set(0, 5.25, lz);
       tg.add(strip);
     }
 
     // Illuminated Rooftop Signage Fascia
     const fascia = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 2.4),
+      new THREE.PlaneGeometry(38, 2.4),
       new THREE.MeshBasicMaterial({ map: getFasciaTexture(term.name), toneMapped: false })
     );
-    fascia.position.set(0, 7.6, -8.8);
-    const fasciaBack = new THREE.Mesh(new THREE.BoxGeometry(36.4, 2.6, 0.45), steelMat);
-    fasciaBack.position.set(0, 7.6, -9.05);
+    fascia.position.set(0, 7.6, -9.1);
+    const fasciaBack = new THREE.Mesh(new THREE.BoxGeometry(38.4, 2.6, 0.45), steelMat);
+    fasciaBack.position.set(0, 7.6, -9.35);
     tg.add(fascia, fasciaBack);
 
     // Digital Departure-Board Totem beside concourse entrance
     const totemBody = new THREE.Mesh(new THREE.BoxGeometry(2.2, 4.4, 0.42), steelMat);
-    totemBody.position.set(-23, 2.35, -6.2);
+    totemBody.position.set(-25, 2.35, -6.5);
     const totemFace = new THREE.Mesh(
       new THREE.PlaneGeometry(1.9, 3.8),
       new THREE.MeshBasicMaterial({ map: getDepartureTotemTexture(), toneMapped: false })
     );
-    totemFace.position.set(-23, 2.35, -5.97);
+    totemFace.position.set(-25, 2.35, -6.27);
     tg.add(totemBody, totemFace);
 
-    // 3. Raised Tactile Boarding Platform, Guardrails & Platform Shelters
-    const plat = new THREE.Mesh(new THREE.BoxGeometry(52, 0.16, 7.4), concreteMat);
-    plat.position.set(0, 0.08, -5.6);
+    // 3. City Wing Raised Tactile Boarding Platform (lz = -5.8, tactile edge at -2.2)
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(54, 0.16, 7.4), concreteMat);
+    plat.position.set(0, 0.08, -5.8);
     plat.receiveShadow = true;
-    const tactileStrip = new THREE.Mesh(new THREE.BoxGeometry(52, 0.17, 0.45), tactileMat);
-    tactileStrip.position.set(0, 0.085, -2.05);
+    const tactileStrip = new THREE.Mesh(new THREE.BoxGeometry(54, 0.17, 0.45), tactileMat);
+    tactileStrip.position.set(0, 0.085, -2.25);
     tg.add(plat, tactileStrip);
 
-    // Structural V-columns supporting canopy safely ON the boarding island (clear of vehicles)
+    // Structural V-columns supporting canopy strictly ON the City boarding island
     for (let cx = -21; cx <= 21; cx += 10.5) {
       const colL = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 5.4, 10), steelMat);
-      colL.position.set(cx - 0.55, 2.75, -5.8);
+      colL.position.set(cx - 0.55, 2.75, -6.0);
       colL.rotation.z = -0.14;
       colL.castShadow = true;
       const colR = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 5.4, 10), steelMat);
-      colR.position.set(cx + 0.55, 2.75, -5.8);
+      colR.position.set(cx + 0.55, 2.75, -6.0);
       colR.rotation.z = 0.14;
       colR.castShadow = true;
       tg.add(colL, colR);
     }
 
-    // 4. Numbered Boarding Bays (C1-C3 City vs I1-I2 Intercity) with Painted Stencils & Safety Rails
-    const totalBays = term.cityBays + term.intercityBays;
-    for (let i = 0; i < totalBays; i++) {
-      const bx = (i - (totalBays - 1) / 2) * 8.5;
-      const isCity = i < term.cityBays;
-      const bayCode = isCity ? `C${i + 1}` : `I${i - term.cityBays + 1}`;
+    // 4. Intercity Wing Central Boarding Island (lz = +7.2, tactile edge at +9.2 facing I1-I2 at +11.4)
+    const icIsland = new THREE.Mesh(new THREE.BoxGeometry(36, 0.16, 4.2), concreteMat);
+    icIsland.position.set(0, 0.08, 7.2);
+    icIsland.receiveShadow = true;
+    const icTactile = new THREE.Mesh(new THREE.BoxGeometry(36, 0.17, 0.42), tactileMat);
+    icTactile.position.set(0, 0.085, 9.15);
+    const icCanopy = new THREE.Mesh(new THREE.BoxGeometry(34, 0.28, 5.4), steelMat);
+    icCanopy.position.set(0, 4.7, 7.2);
+    icCanopy.castShadow = true;
+    const icLightStrip = new THREE.Mesh(new THREE.BoxGeometry(32, 0.08, 0.24), warmLedMat);
+    icLightStrip.position.set(0, 4.5, 7.2);
+    tg.add(icIsland, icTactile, icCanopy, icLightStrip);
 
-      // Painted Asphalt Stencil directly in bay slot at +0.045m
+    for (const icx of [-12, 0, 12]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 4.7, 10), steelMat);
+      p.position.set(icx, 2.35, 7.2);
+      p.castShadow = true;
+      tg.add(p);
+    }
+
+    // 5. Painted Drive-Through Bay Stencils & Hanging Wing Tags (C1-C3 & I1-I2)
+    const cityBayCoords: [number, string][] = [
+      [15, 'C1'],
+      [0, 'C2'],
+      [-15, 'C3'],
+    ];
+    for (const [bx, code] of cityBayCoords) {
       const stencil = new THREE.Mesh(
-        new THREE.PlaneGeometry(5.6, 11.2),
+        new THREE.PlaneGeometry(12.2, 3.6),
         new THREE.MeshBasicMaterial({
-          map: getBayStencilTexture(bayCode, isCity),
+          map: getBayStencilTexture(code, true),
           transparent: true,
           depthWrite: false,
           polygonOffset: true,
@@ -434,54 +455,62 @@ export function buildTerminals(): THREE.Group {
         })
       );
       stencil.rotation.x = -Math.PI / 2;
-      stencil.position.set(bx, 0.045, 5.2);
-      tg.add(stencil);
-
-      // Colored Canopy Wing Accent Beam + Bay Totem Sign
-      const beam = new THREE.Mesh(
-        new THREE.BoxGeometry(7.2, 0.22, 0.55),
-        isCity ? cityAccentMat : icAccentMat
-      );
-      beam.position.set(bx, 5.15, -2.0);
-      tg.add(beam);
-
-      // Pedestrian bench & railing between bays
+      stencil.position.set(bx, 0.045, -0.3);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.22, 0.45), cityAccentMat);
+      beam.position.set(bx, 5.15, -2.2);
       const bench = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 0.62), woodMat);
-      bench.position.set(bx, 0.65, -4.6);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 0.08), chromeMat);
-      rail.position.set(bx + 2.1, 1.05, -2.25);
-      tg.add(bench, rail);
-
-      const bayTag = createLabelSprite(
-        `${bayCode} · ${isCity ? 'CITY' : 'INTERCITY'}`,
-        5.5,
-        '#ffffff',
-        isCity ? '#0369a1' : '#b45309'
-      );
-      bayTag.position.set(bx, 6.1, -1.8);
-      tg.add(bayTag);
+      bench.position.set(bx, 0.65, -4.8);
+      const bayTag = createLabelSprite(`${code} · CITY`, 5.2, '#ffffff', '#0369a1');
+      bayTag.position.set(bx, 6.0, -2.0);
+      tg.add(stencil, beam, bench, bayTag);
     }
 
-    // 5. Entrance / Exit Arch Portals, High-Mast Floodlights & Outer Landscaping
-    [-25, 25].forEach((px, idx) => {
-      const portalL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), steelMat);
-      portalL.position.set(px - 4.2, 2.7, 33);
-      const portalR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), steelMat);
-      portalR.position.set(px + 4.2, 2.7, 33);
+    const icBayCoords: [number, string][] = [
+      [11, 'I1'],
+      [-11, 'I2'],
+    ];
+    for (const [bx, code] of icBayCoords) {
+      const stencil = new THREE.Mesh(
+        new THREE.PlaneGeometry(10.5, 3.4),
+        new THREE.MeshBasicMaterial({
+          map: getBayStencilTexture(code, false),
+          transparent: true,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        })
+      );
+      stencil.rotation.x = -Math.PI / 2;
+      stencil.position.set(bx, 0.045, 11.4);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.22, 0.45), icAccentMat);
+      beam.position.set(bx, 4.65, 9.2);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.56), woodMat);
+      bench.position.set(bx, 0.65, 7.2);
+      const bayTag = createLabelSprite(`${code} · INTERCITY`, 5.2, '#ffffff', '#b45309');
+      bayTag.position.set(bx, 5.5, 8.6);
+      tg.add(stencil, beam, bench, bayTag);
+    }
+
+    // 6. Entrance / Exit Arch Portals, High-Mast Floodlights & Outer Landscaping
+    [-6.5, 6.5].forEach((px, idx) => {
+      const portalL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 5.4, 0.42), steelMat);
+      portalL.position.set(px - 4.2, 2.7, 37);
+      const portalR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 5.4, 0.42), steelMat);
+      portalR.position.set(px + 4.2, 2.7, 37);
       const topBar = new THREE.Mesh(
         new THREE.BoxGeometry(9.0, 0.65, 0.55),
-        idx === 0 ? cityAccentMat : icAccentMat
+        idx === 0 ? icAccentMat : cityAccentMat
       );
-      topBar.position.set(px, 5.3, 33);
+      topBar.position.set(px, 5.3, 37);
       tg.add(portalL, portalR, topBar);
     });
 
-    // 4 Corner High-Mast Floodlight Towers
     [
-      [-33, -22],
-      [33, -22],
-      [-33, 31],
-      [33, 31],
+      [-34, -22],
+      [34, -22],
+      [-34, 34],
+      [34, 34],
     ].forEach(([fx, fz]) => {
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 12.5, 10), steelMat);
       mast.position.set(fx, 6.25, fz);
@@ -491,12 +520,11 @@ export function buildTerminals(): THREE.Group {
       tg.add(mast, head);
     });
 
-    // Outer wing landscaping (hedges & trees strictly outside 72m apron so 12m buses never clip)
-    [-37.5, 37.5].forEach((hx) => {
-      const hedge = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 46), hedgeMat);
-      hedge.position.set(hx, 0.55, 2);
+    [-38.5, 38.5].forEach((hx) => {
+      const hedge = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.1, 48), hedgeMat);
+      hedge.position.set(hx, 0.55, 4);
       tg.add(hedge);
-      for (let tz = -18; tz <= 20; tz += 12) {
+      for (let tz = -18; tz <= 22; tz += 12) {
         const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.8, 8), trunkMat);
         trunk.position.set(hx, 1.4, tz);
         const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 1), hedgeMat);
@@ -507,7 +535,7 @@ export function buildTerminals(): THREE.Group {
     });
 
     const termLabel = createLabelSprite(term.name, 26, '#0f172a', '#ffc20e');
-    termLabel.position.set(0, 13.8, -16);
+    termLabel.position.set(0, 13.8, -16.5);
     tg.add(termLabel);
 
     group.add(tg);
